@@ -1,0 +1,588 @@
+import React, { useState } from 'react';
+import { useUiStore } from '@/store/useUiStore';
+import { useLeadStore } from '@/store/useLeadStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { LeadSource, PropertyType, ProjectType, LeadTemperature } from '@/types';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { X, Sparkles, AlertCircle, Check, ArrowRight } from 'lucide-react';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import { addDays, formatISO } from 'date-fns';
+
+const SOURCES: LeadSource[] = [
+  'Instagram',
+  'Facebook Ads',
+  'Google',
+  'Referral',
+  'Walk-in',
+  'Website',
+  'Architect Partner',
+  '99acres/Housing',
+];
+
+const PROPERTY_TYPES: PropertyType[] = [
+  '2 BHK',
+  '3 BHK',
+  '4 BHK',
+  'Penthouse',
+  'Villa',
+  'Office',
+  'Retail',
+];
+
+const PROJECT_TYPES: ProjectType[] = [
+  'Full Home',
+  'Modular Kitchen',
+  'Wardrobes & Storage',
+  'Living & Dining',
+  'Commercial / Office',
+];
+
+const BUDGET_PRESETS = [
+  { label: '₹15L', value: 1500000 },
+  { label: '₹25L', value: 2500000 },
+  { label: '₹50L', value: 5000000 },
+  { label: '₹85L', value: 8500000 },
+  { label: '₹1.5Cr', value: 15000000 },
+];
+
+export function QuickAddModal() {
+  const { quickAddModalOpen, setQuickAddModalOpen } = useUiStore();
+  const { addLead, checkDuplicatePhone } = useLeadStore();
+  const { currentUser, users } = useAuthStore();
+
+  const [mode, setMode] = useState<'quick' | 'full'>('quick');
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+
+  // Form states
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [locality, setLocality] = useState('');
+  const [city, setCity] = useState('Bengaluru');
+  const [source, setSource] = useState<LeadSource>('Instagram');
+  const [propertyType, setPropertyType] = useState<PropertyType>('3 BHK');
+  const [carpetArea, setCarpetArea] = useState('2200');
+  const [projectType, setProjectType] = useState<ProjectType>('Full Home');
+  const [budget, setBudget] = useState(4500000);
+  const [temperature, setTemperature] = useState<LeadTemperature>('hot');
+  const [assignedTo, setAssignedTo] = useState(currentUser.id);
+  const [stylePreference, setStylePreference] = useState('Modern Minimalist');
+  const [notes, setNotes] = useState('');
+
+  if (!quickAddModalOpen) return null;
+
+  const duplicate = phone.trim() ? checkDuplicatePhone(phone) : undefined;
+
+  const handleReset = () => {
+    setName('');
+    setPhone('');
+    setEmail('');
+    setLocality('');
+    setNotes('');
+    setStep(1);
+    setMode('quick');
+  };
+
+  const handleClose = () => {
+    setQuickAddModalOpen(false);
+    handleReset();
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      toast.error('Client name is required');
+      return;
+    }
+    if (!phone.trim()) {
+      toast.error('Phone number is required');
+      return;
+    }
+
+    const newLead = addLead({
+      name: name.trim(),
+      phone: phone.trim().startsWith('+91') ? phone.trim() : `+91 ${phone.trim()}`,
+      email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '.')}@example.com`,
+      city,
+      locality: locality.trim() || 'Indiranagar / Defence Colony',
+      source,
+      propertyType,
+      carpetArea: Number(carpetArea) || 2000,
+      projectType,
+      budget,
+      expectedPossessionDate: formatISO(addDays(new Date(), 45)),
+      stylePreference: [stylePreference],
+      temperature,
+      stage: 'new_lead',
+      assignedTo,
+      expectedValue: budget,
+      winProbability: temperature === 'hot' ? 75 : temperature === 'warm' ? 50 : 25,
+      tags: [projectType, `${(budget / 100000).toFixed(0)}L Budget`],
+      requirementsNotes: notes,
+    });
+
+    toast.success(`Lead ${newLead.leadCode} created successfully!`, {
+      description: `${newLead.name} added to Enquiry phase.`,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          useLeadStore.getState().deleteLead(newLead.id);
+          toast('Lead creation undone');
+        },
+      },
+    });
+
+    handleClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 bg-black/75 backdrop-blur-md animate-in fade-in"
+        onClick={handleClose}
+      />
+
+      {/* Modal Dialog */}
+      <div className="relative w-full max-w-xl bg-surface border border-gold/40 rounded-2xl shadow-luxe overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="ambient-glow-gold -top-24 -right-12 opacity-30" />
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border/80 relative z-10">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-gold font-serif text-lg">✦</span>
+              <h2 className="font-serif font-bold text-lg text-ink">Register VIP Mandate</h2>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-gold/15 text-gold border border-gold/30 font-mono uppercase font-bold">
+                {mode === 'quick' ? 'Fast Intake' : `Step ${step}/4`}
+              </span>
+            </div>
+            <p className="text-xs text-muted-text mt-0.5">
+              Confidential intake for boutique architectural & turnkey execution.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMode(mode === 'quick' ? 'full' : 'quick')}
+              className="text-xs text-bronze hover:underline font-medium px-2 py-1"
+            >
+              {mode === 'quick' ? 'Full Spec Mode' : 'Quick Mode'}
+            </button>
+            <button
+              onClick={handleClose}
+              className="p-1 rounded-input text-muted-text hover:text-ink"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Duplicate Warning */}
+        {duplicate && (
+          <div className="mx-6 mt-4 p-3 rounded-input bg-status-ochre/15 border border-status-ochre/30 flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-status-ochre shrink-0 mt-0.5" />
+            <div className="text-xs text-ink">
+              <p className="font-medium">Potential duplicate phone detected!</p>
+              <p className="text-muted-text text-[11px] mt-0.5">
+                Matches existing lead: <strong>{duplicate.name}</strong> ({duplicate.leadCode} •{' '}
+                {duplicate.locality}).
+              </p>
+            </div>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit}>
+          <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+            {mode === 'quick' ? (
+              // QUICK MODE: Essential 4 fields
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input
+                    label="Client Name *"
+                    placeholder="e.g. Vikramaditya Roy"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                    autoFocus
+                  />
+                  <Input
+                    label="Phone Number *"
+                    placeholder="e.g. 98200 11223"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input
+                    label="City & Locality"
+                    placeholder="e.g. Indiranagar, Bengaluru"
+                    value={locality}
+                    onChange={(e) => setLocality(e.target.value)}
+                  />
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                      Lead Source
+                    </label>
+                    <select
+                      value={source}
+                      onChange={(e) => setSource(e.target.value as LeadSource)}
+                      className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink focus:border-bronze focus:outline-none"
+                    >
+                      {SOURCES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Quick Budget selector */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                    Estimated Budget: ₹{(budget / 100000).toFixed(1)}L
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {BUDGET_PRESETS.map((p) => (
+                      <button
+                        type="button"
+                        key={p.value}
+                        onClick={() => setBudget(p.value)}
+                        className={cn(
+                          'px-3 py-1.5 rounded-chip text-xs font-medium border transition-colors',
+                          budget === p.value
+                            ? 'bg-ink text-background border-ink'
+                            : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                      Assign Designer / Consultant
+                    </label>
+                    <select
+                      value={assignedTo}
+                      onChange={(e) => setAssignedTo(e.target.value)}
+                      className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink focus:border-bronze focus:outline-none"
+                    >
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} ({u.role})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                      Temperature
+                    </label>
+                    <div className="flex gap-2">
+                      {(['hot', 'warm', 'cold'] as LeadTemperature[]).map((t) => (
+                        <button
+                          type="button"
+                          key={t}
+                          onClick={() => setTemperature(t)}
+                          className={cn(
+                            'flex-1 h-10 rounded-input text-xs font-medium uppercase border transition-colors',
+                            temperature === t
+                              ? t === 'hot'
+                                ? 'bg-status-clay/20 text-status-clay border-status-clay font-bold'
+                                : t === 'warm'
+                                ? 'bg-status-ochre/20 text-status-ochre border-status-ochre font-bold'
+                                : 'bg-status-slate/20 text-status-slate border-status-slate font-bold'
+                              : 'border-border text-muted-text hover:bg-surface-subtle'
+                          )}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              // FULL MULTI-STEP MODE
+              <>
+                {step === 1 && (
+                  <div className="space-y-4 animate-in fade-in">
+                    <p className="text-xs text-muted-text uppercase tracking-wider font-semibold">
+                      Step 1: Contact Information
+                    </p>
+                    <Input
+                      label="Client Name *"
+                      placeholder="e.g. Vikramaditya Roy"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      required
+                      autoFocus
+                    />
+                    <div className="grid grid-cols-2 gap-3">
+                      <Input
+                        label="Phone Number *"
+                        placeholder="98200 11223"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        required
+                      />
+                      <Input
+                        label="Email Address"
+                        type="email"
+                        placeholder="client@company.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Input
+                        label="Locality / Society"
+                        placeholder="e.g. Defence Colony"
+                        value={locality}
+                        onChange={(e) => setLocality(e.target.value)}
+                      />
+                      <Input
+                        label="City"
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {step === 2 && (
+                  <div className="space-y-4 animate-in fade-in">
+                    <p className="text-xs text-muted-text uppercase tracking-wider font-semibold">
+                      Step 2: Property Specifications
+                    </p>
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                        Property Configuration
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {PROPERTY_TYPES.map((pt) => (
+                          <button
+                            type="button"
+                            key={pt}
+                            onClick={() => setPropertyType(pt)}
+                            className={cn(
+                              'px-3 py-1.5 rounded-chip text-xs font-medium border transition-colors',
+                              propertyType === pt
+                                ? 'bg-ink text-background border-ink'
+                                : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
+                            )}
+                          >
+                            {pt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <Input
+                        label="Carpet Area (Sq Ft)"
+                        type="number"
+                        value={carpetArea}
+                        onChange={(e) => setCarpetArea(e.target.value)}
+                      />
+                      <div className="flex flex-col gap-1.5">
+                        <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                          Project Scope
+                        </label>
+                        <select
+                          value={projectType}
+                          onChange={(e) => setProjectType(e.target.value as ProjectType)}
+                          className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink"
+                        >
+                          {PROJECT_TYPES.map((pj) => (
+                            <option key={pj} value={pj}>
+                              {pj}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {step === 3 && (
+                  <div className="space-y-4 animate-in fade-in">
+                    <p className="text-xs text-muted-text uppercase tracking-wider font-semibold">
+                      Step 3: Budget & Aesthetic Preferences
+                    </p>
+                    <Input
+                      label="Style / Design Preference"
+                      placeholder="e.g. Japandi Minimal, Fluted Teak & Brass"
+                      value={stylePreference}
+                      onChange={(e) => setStylePreference(e.target.value)}
+                    />
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                        Budget Range: ₹{(budget / 100000).toFixed(1)} Lakhs
+                      </label>
+                      <input
+                        type="range"
+                        min="1000000"
+                        max="30000000"
+                        step="500000"
+                        value={budget}
+                        onChange={(e) => setBudget(Number(e.target.value))}
+                        className="w-full accent-bronze cursor-pointer"
+                      />
+                      <div className="flex justify-between text-[10px] text-muted-text">
+                        <span>₹10L</span>
+                        <span>₹1.5Cr</span>
+                        <span>₹3Cr+</span>
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                        Requirements / Notes
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder="Special client requests (e.g. island kitchen, concealed AC, Italian marble)..."
+                        className="rounded-input border border-border bg-surface p-2.5 text-xs text-ink focus:border-bronze focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {step === 4 && (
+                  <div className="space-y-4 animate-in fade-in">
+                    <p className="text-xs text-muted-text uppercase tracking-wider font-semibold">
+                      Step 4: Source & Assignment
+                    </p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="flex flex-col gap-1.5">
+                        <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                          Inbound Source
+                        </label>
+                        <select
+                          value={source}
+                          onChange={(e) => setSource(e.target.value as LeadSource)}
+                          className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink"
+                        >
+                          {SOURCES.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                          Assign Consultant
+                        </label>
+                        <select
+                          value={assignedTo}
+                          onChange={(e) => setAssignedTo(e.target.value)}
+                          className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink"
+                        >
+                          {users.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.name} ({u.role})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                        Lead Temperature
+                      </label>
+                      <div className="flex gap-2">
+                        {(['hot', 'warm', 'cold'] as LeadTemperature[]).map((t) => (
+                          <button
+                            type="button"
+                            key={t}
+                            onClick={() => setTemperature(t)}
+                            className={cn(
+                              'flex-1 h-10 rounded-input text-xs font-medium uppercase border transition-colors',
+                              temperature === t
+                                ? 'bg-ink text-background border-ink'
+                                : 'border-border text-muted-text hover:bg-surface-subtle'
+                            )}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Footer Controls */}
+          <div className="flex items-center justify-between px-6 py-4 border-t border-border/80 bg-surface-subtle/40">
+            {mode === 'quick' ? (
+              <>
+                <Button type="button" variant="outline" size="sm" onClick={handleClose}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" size="sm">
+                  Create Lead
+                </Button>
+              </>
+            ) : (
+              <>
+                {step > 1 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setStep((s) => (s - 1) as any)}
+                  >
+                    Back
+                  </Button>
+                ) : (
+                  <Button type="button" variant="outline" size="sm" onClick={handleClose}>
+                    Cancel
+                  </Button>
+                )}
+
+                {step < 4 ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      if (step === 1 && (!name || !phone)) {
+                        toast.error('Name and Phone are required to proceed');
+                        return;
+                      }
+                      setStep((s) => (s + 1) as any);
+                    }}
+                  >
+                    Continue <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                  </Button>
+                ) : (
+                  <Button type="submit" variant="primary" size="sm">
+                    Complete & Save
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

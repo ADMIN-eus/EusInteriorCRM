@@ -1,0 +1,51 @@
+:root {
+  /* Ultra-Luxury Light Theme (Royal Alabaster Silk & Burnished Champagne Gold) */
+  --background: 250 249 246; /* #FAF9F6 royal alabaster */
+  --surface: 255 255 255; /* #FFFFFF pristine silk */
+  --surface-subtle: 244 241 235; /* #F4F1EB cashmere subtle */
+  --surface-elevated: 255 255 255;
+  --border: 228 221 210; /* #E4DDD2 fine metallic champagne hairline */
+  --border-subtle: 238 233 225;
+  --border-gold: 201 155 62;
+  --ink: 20 18 16; /* #141210 deep onyx velvet */
+  --muted-text: 125 118 108; /* #7D766C warm antique taupe */
+  
+  /* Signature Champagne Gold & Bronze */
+  --bronze: 191 149 62; /* #BF953E Imperial Gold */
+  --bronze-light: 222 186 112; /* #DEBA70 */
+  --bronze-dark: 154 116 43; /* #9A742B */
+  --gold-glow: 247 223 158;
+  --deep-accent: 38 33 27; /* #26211B */
+
+  /* Jewel Status Accents */
+  --status-sage: 34 140 98; /* #228C62 Emerald jade */
+  --status-ochre: 217 149 26; /* #D9951A Imperial topaz */
+  --status-clay: 204 78 54; /* #CC4E36 Venetian terracotta */
+  --status-slate: 74 122 166; /* #4A7AA6 Royal lapis */
+}
+
+.dark {
+  /* $100B Ultra-Luxury Dark Theme (Deep Obsidian Caviar, Pure Gold Leaf & Luminous Specular Accents) */
+  --background: 11 11 13; /* #0B0B0D Deepest obsidian */
+  --surface: 18 18 22; /* #121216 Royal Caviar */
+  --surface-subtle: 25 25 31; /* #19191F Satin Slate */
+  --surface-elevated: 30 30 38; /* #1E1E26 Elevated glass */
+  --border: 42 41 48; /* #2A2930 Obsidian hairline border */
+  --border-subtle: 32 31 37;
+  --border-gold: 212 175 55; /* Pure Gold Hairline */
+  --ink: 248 246 240; /* #F8F6F0 Royal Pearl Alabaster */
+  --muted-text: 156 153 166; /* Platinum Muted */
+  
+  /* Luminous Champagne Gold */
+  --bronze: 212 175 55; /* #D4AF37 24K Champagne Gold */
+  --bronze-light: 236 200 120; /* #ECC878 */
+  --bronze-dark: 168 132 38; /* #A88426 */
+  --gold-glow: 255 224 138;
+  --deep-accent: 250 245 235;
+
+  /* Jewel Status Accents (Illuminated for dark luxury) */
+  --status-sage: 52 211 153; /* #34D399 glowing emerald */
+  --status-ochre: 245 158 11; /* #F59E0B golden amber */
+  --status-clay: 244 63 94; /* #F43F5E ruby rose */
+  --status-slate: 96 165 250; /* #60A5FA sapphire */
+}

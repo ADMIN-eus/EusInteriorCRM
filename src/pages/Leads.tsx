@@ -1,0 +1,745 @@
+import React, { useState, useMemo, useCallback, useDeferredValue } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useLeadStore } from '@/store/useLeadStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useUiStore, CurrencyCode } from '@/store/useUiStore';
+import { usePermission } from '@/hooks/usePermission';
+import { Lead, StageId, LeadTemperature, LeadSource, PipelinePhase, User } from '@/types';
+import { STAGES, PIPELINE_PHASES, getStageConfig } from '@/lib/pipeline';
+import { formatCurrency, daysSince } from '@/lib/utils';
+import { MonogramAvatar } from '@/components/leads/MonogramAvatar';
+import { TemperatureBadge, StageBadge } from '@/components/leads/StageBadges';
+import { PipelineRibbon } from '@/components/leads/PipelineRibbon';
+import { StageTransitionModal } from '@/components/leads/StageTransitionModal';
+import { Button } from '@/components/ui/button';
+import {
+  List,
+  Kanban as KanbanIcon,
+  Search,
+  Filter,
+  Plus,
+  Download,
+  Calendar,
+  Clock,
+  Sparkles,
+  Phone,
+  CheckSquare,
+  Square,
+  ChevronDown,
+  Flame,
+  AlertCircle,
+  Gem,
+  MessageSquare,
+  ArrowRight,
+  TrendingUp,
+  FileSpreadsheet,
+  Upload,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import { CsvImportModal } from '@/components/leads/CsvImportModal';
+import { calculateLeadScore } from '@/lib/leadScoring';
+
+// Memoized table row for smooth and instant list rendering
+interface LeadTableRowProps {
+  lead: Lead;
+  isSelected: boolean;
+  assignee?: User;
+  currency: CurrencyCode;
+  onToggleSelect: (id: string) => void;
+  onNavigate: (id: string) => void;
+}
+
+const LeadTableRow = React.memo(function LeadTableRow({
+  lead,
+  isSelected,
+  assignee,
+  currency,
+  onToggleSelect,
+  onNavigate,
+}: LeadTableRowProps) {
+  const daysInactive = daysSince(lead.lastActivityAt);
+  const isStale = daysInactive >= 3 && lead.stage !== 'lost' && lead.stage !== 'post_handover';
+  const score = calculateLeadScore(lead);
+
+  return (
+    <tr
+      onClick={() => onNavigate(lead.id)}
+      className={cn(
+        'hover:bg-surface-subtle/70 transition-colors cursor-pointer group',
+        isSelected && 'bg-gold/5'
+      )}
+    >
+      <td
+        className="py-3.5 px-4 text-center"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleSelect(lead.id);
+        }}
+      >
+        <button className="p-1 text-muted-text hover:text-ink">
+          {isSelected ? (
+            <CheckSquare className="w-4 h-4 text-gold" />
+          ) : (
+            <Square className="w-4 h-4" />
+          )}
+        </button>
+      </td>
+
+      <td className="py-3.5 px-4 min-w-[220px]">
+        <div className="flex items-center gap-3">
+          <MonogramAvatar name={lead.name} stageId={lead.stage} size="md" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-serif font-bold text-sm text-ink group-hover:text-gold transition-colors truncate">
+                {lead.name}
+              </span>
+              <span className="text-[10px] font-mono text-muted-text">
+                {lead.leadCode}
+              </span>
+              {lead.latestInterestLevel && (
+                <span
+                  className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full font-bold border ${
+                    lead.latestInterestLevel === 'ready_to_close'
+                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                      : lead.latestInterestLevel === 'high'
+                      ? 'bg-gold/15 text-gold border-gold/30'
+                      : lead.latestInterestLevel === 'medium'
+                      ? 'bg-sky-500/15 text-sky-400 border-sky-500/30'
+                      : 'bg-status-clay/15 text-status-clay border-status-clay/30'
+                  }`}
+                >
+                  ● {lead.latestInterestLevel.replace('_', ' ')}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-text truncate mt-0.5">
+              {lead.propertyType} • {lead.locality} • {lead.carpetArea} sq ft
+            </p>
+            {lead.latestRemarkSummary && (
+              <p className="text-[10px] text-muted-text/80 truncate mt-0.5 italic max-w-[280px]">
+                "{lead.latestRemarkSummary}"
+              </p>
+            )}
+          </div>
+        </div>
+      </td>
+
+      <td className="py-3.5 px-4 min-w-[200px]">
+        <div className="space-y-1.5">
+          <StageBadge stageId={lead.stage} size="sm" />
+          <PipelineRibbon currentStageId={lead.stage} size="compact" />
+        </div>
+      </td>
+
+      <td className="py-3.5 px-4 whitespace-nowrap">
+        <span className="font-serif font-bold text-gold-gradient tabular-nums text-sm">
+          {formatCurrency(lead.budget, true, currency)}
+        </span>
+        <span className="text-[10px] text-status-sage font-mono block">
+          Win Prob: {lead.winProbability}%
+        </span>
+      </td>
+
+      <td className="py-3.5 px-4 whitespace-nowrap">
+        <TemperatureBadge temperature={lead.temperature} />
+        <span
+          className="text-[9px] font-mono font-bold block mt-1 px-1.5 py-0.2 rounded w-fit border"
+          style={{
+            backgroundColor: `${score.badgeColor}15`,
+            color: score.badgeColor,
+            borderColor: `${score.badgeColor}35`,
+          }}
+        >
+          ★ {score.totalScore} pts
+        </span>
+      </td>
+
+      <td className="py-3.5 px-4 hidden md:table-cell text-muted-text whitespace-nowrap font-mono text-[11px]">
+        {lead.source}
+      </td>
+
+      <td className="py-3.5 px-4 hidden lg:table-cell whitespace-nowrap">
+        <div className="flex items-center gap-2">
+          {assignee?.avatar && (
+            <img
+              src={assignee.avatar}
+              alt={assignee.name}
+              className="w-5 h-5 rounded-full object-cover border border-gold/30"
+              loading="lazy"
+            />
+          )}
+          <span className="text-muted-text font-medium">{assignee?.name}</span>
+        </div>
+      </td>
+
+      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+        <div className="flex flex-col items-end">
+          <span className={cn('text-[11px] font-mono', isStale ? 'text-status-clay font-bold' : 'text-muted-text')}>
+            {daysInactive === 0 ? 'Today' : `${daysInactive}d ago`}
+          </span>
+          {isStale && (
+            <span className="text-[9px] uppercase px-1.5 py-0.2 rounded bg-status-clay/15 text-status-clay font-mono mt-0.5 border border-status-clay/30">
+              Stale
+            </span>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+});
+
+export function Leads() {
+  const { leads, filters, setFilters, resetFilters } = useLeadStore();
+  const { currentUser, users } = useAuthStore();
+  const {
+    leadsViewMode,
+    setLeadsViewMode,
+    setQuickAddModalOpen,
+    setGoogleSheetModalOpen,
+    currency,
+  } = useUiStore();
+  const { isOwner, isManager } = usePermission();
+  const navigate = useNavigate();
+
+  // Selected leads for bulk actions
+  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  const selectedLeadSet = useMemo(() => new Set(selectedLeadIds), [selectedLeadIds]);
+  const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
+
+  // Instant responsive search with deferred value
+  const [searchQuery, setSearchQuery] = useState(filters.search);
+  const deferredSearch = useDeferredValue(searchQuery);
+
+  // Drag and drop / stage transition state
+  const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
+  const [stageModalLead, setStageModalLead] = useState<Lead | null>(null);
+  const [stageModalTarget, setStageModalTarget] = useState<StageId | null>(null);
+
+  // Active saved view
+  const [activeSavedView, setActiveSavedView] = useState<string>('all');
+  const [isCsvImportOpen, setIsCsvImportOpen] = useState<boolean>(false);
+
+  // Filter & Search computation - fast and responsive
+  const filteredLeads = useMemo(() => {
+    const q = (deferredSearch || '').toLowerCase().trim();
+
+    return leads.filter((lead) => {
+      if (!isOwner && !isManager && lead.assignedTo !== currentUser.id) {
+        return false;
+      }
+
+      if (q) {
+        const matches =
+          lead.name.toLowerCase().includes(q) ||
+          lead.phone.includes(q) ||
+          lead.locality.toLowerCase().includes(q) ||
+          lead.leadCode.toLowerCase().includes(q) ||
+          lead.tags.some((t) => t.toLowerCase().includes(q));
+        if (!matches) return false;
+      }
+
+      // Presets
+      if (activeSavedView === 'hot_this_week') {
+        if (lead.temperature !== 'hot') return false;
+      } else if (activeSavedView === 'untouched_3days') {
+        if (daysSince(lead.lastActivityAt) < 3 || lead.stage === 'lost') return false;
+      } else if (activeSavedView === 'site_visits') {
+        if (lead.stage !== 'site_visit_scheduled' && lead.stage !== 'site_visit_done') return false;
+      } else if (activeSavedView === 'high_value') {
+        if (lead.budget < 10000000) return false; // >= 1 Crore
+      } else if (activeSavedView === 'my_leads') {
+        if (lead.assignedTo !== currentUser.id) return false;
+      }
+
+      if (filters.phase !== 'all' && lead.phase !== filters.phase) return false;
+      if (filters.stage !== 'all' && lead.stage !== filters.stage) return false;
+      if (filters.temperature !== 'all' && lead.temperature !== filters.temperature) return false;
+      if (filters.source !== 'all' && lead.source !== filters.source) return false;
+      if (filters.assignedTo !== 'all' && lead.assignedTo !== filters.assignedTo) return false;
+
+      return true;
+    });
+  }, [leads, deferredSearch, filters, activeSavedView, isOwner, isManager, currentUser.id]);
+
+  const totalFilteredValue = useMemo(
+    () => filteredLeads.reduce((sum, l) => sum + (l.budget || 0), 0),
+    [filteredLeads]
+  );
+
+  // Bulk select handlers
+  const handleSelectAll = useCallback(() => {
+    if (selectedLeadIds.length === filteredLeads.length) {
+      setSelectedLeadIds([]);
+    } else {
+      setSelectedLeadIds(filteredLeads.map((l) => l.id));
+    }
+  }, [selectedLeadIds.length, filteredLeads]);
+
+  const toggleSelectLead = useCallback((id: string) => {
+    setSelectedLeadIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
+    );
+  }, []);
+
+  const handleNavigateToLead = useCallback((id: string) => {
+    navigate(`/leads/${id}`);
+  }, [navigate]);
+
+  // Client-side CSV export
+  const exportToCSV = () => {
+    const leadsToExport = selectedLeadIds.length > 0
+      ? leads.filter((l) => selectedLeadIds.includes(l.id))
+      : filteredLeads;
+
+    const headers = [
+      'Lead Code',
+      'Name',
+      'Phone',
+      'Email',
+      'City',
+      'Locality',
+      'Property Type',
+      'Budget (INR)',
+      'Stage',
+      'Phase',
+      'Temperature',
+      'Source',
+      'Assigned To',
+      'Created Date',
+    ];
+
+    const rows = leadsToExport.map((l) => [
+      l.leadCode,
+      `"${l.name}"`,
+      l.phone,
+      l.email,
+      l.city,
+      `"${l.locality}"`,
+      l.propertyType,
+      l.budget,
+      getStageConfig(l.stage).name,
+      l.phase,
+      l.temperature,
+      l.source,
+      users.find((u) => u.id === l.assignedTo)?.name || 'Unassigned',
+      l.createdAt.split('T')[0],
+    ]);
+
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `EUS_Interior_Pipeline_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    toast.success(`Exported ${leadsToExport.length} leads to CSV.`);
+  };
+
+  const handleDragStart = (leadId: string) => {
+    setDraggedLeadId(leadId);
+  };
+
+  const handleDropOnStage = (targetStageId: StageId) => {
+    if (!draggedLeadId) return;
+    const lead = leads.find((l) => l.id === draggedLeadId);
+    if (!lead || lead.stage === targetStageId) {
+      setDraggedLeadId(null);
+      return;
+    }
+
+    setStageModalLead(lead);
+    setStageModalTarget(targetStageId);
+    setDraggedLeadId(null);
+  };
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto select-none">
+      {/* 1. Header with Portfolio Valuation */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border/80 pb-5">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-ink tracking-tight">
+              Bespoke Pipeline
+            </h1>
+            <span className="text-xs px-2.5 py-0.5 rounded-full bg-gold/10 text-gold border border-gold/30 font-mono font-bold">
+              {filteredLeads.length} Mandates
+            </span>
+            <span className="text-xs font-serif font-bold text-gold-gradient tabular-nums hidden sm:inline">
+              Valuation: {formatCurrency(totalFilteredValue, true, currency)}
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-muted-text mt-1">
+            Tracking ultra-luxury residential & commercial architectural engagements from concept to delivery.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {/* View Toggle */}
+          <div className="flex items-center rounded-input border border-border bg-surface p-1 shadow-sm">
+            <button
+              onClick={() => setLeadsViewMode('list')}
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-xs font-medium transition-all',
+                leadsViewMode === 'list'
+                  ? 'bg-ink text-gold border border-gold/40 shadow-xs font-semibold'
+                  : 'text-muted-text hover:text-ink'
+              )}
+              title="Table View"
+            >
+              <List className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Table</span>
+            </button>
+            <button
+              onClick={() => setLeadsViewMode('kanban')}
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-xs font-medium transition-all',
+                leadsViewMode === 'kanban'
+                  ? 'bg-ink text-gold border border-gold/40 shadow-xs font-semibold'
+                  : 'text-muted-text hover:text-ink'
+              )}
+              title="Kanban Runway"
+            >
+              <KanbanIcon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Kanban</span>
+            </button>
+          </div>
+
+          <button
+            onClick={exportToCSV}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-border hover:border-gold/40 bg-surface text-xs font-medium text-ink transition-colors shadow-sm"
+            title="Export CSV"
+          >
+            <Download className="w-3.5 h-3.5 text-gold" />
+            <span className="hidden sm:inline">Export</span>
+          </button>
+
+          <button
+            onClick={() => setIsCsvImportOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-border hover:border-gold/40 bg-surface text-xs font-medium text-ink transition-colors shadow-sm"
+            title="Import Leads from CSV / Excel"
+          >
+            <Upload className="w-3.5 h-3.5 text-gold" />
+            <span className="hidden sm:inline">Import CSV</span>
+          </button>
+
+          <button
+            onClick={() => setGoogleSheetModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold transition-all shadow-xs"
+            title="Google Sheet Live Sync & Webhook Console"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Google Sheet Live</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          </button>
+
+          <button
+            onClick={() => setQuickAddModalOpen(true)}
+            className="btn-gold-luxe flex items-center gap-1.5 px-3.5 py-2 rounded-input text-xs font-bold shadow-gold-sm"
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+            <span>New VIP Lead</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. Saved Filter Presets */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs">
+        {[
+          { id: 'all', label: 'All Inquiries' },
+          { id: 'high_value', label: '💎 Penthouse & Villas (₹1Cr+)' },
+          { id: 'hot_this_week', label: '🔥 Hot Priority', icon: Flame },
+          { id: 'site_visits', label: '📐 Site Visits Pending' },
+          { id: 'untouched_3days', label: '⚠️ Stale Inactive', icon: AlertCircle },
+          { id: 'my_leads', label: '👤 My Mandates' },
+        ].map((view) => (
+          <button
+            key={view.id}
+            onClick={() => setActiveSavedView(view.id)}
+            className={cn(
+              'px-3.5 py-1.5 rounded-chip text-xs font-medium whitespace-nowrap transition-all border',
+              activeSavedView === view.id
+                ? 'bg-ink text-gold border-gold/50 shadow-gold-sm font-semibold'
+                : 'bg-surface border-border text-muted-text hover:text-ink hover:bg-surface-subtle'
+            )}
+          >
+            {view.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 3. Search & Filter Bar */}
+      <div className="card-luxe p-3 flex flex-col md:flex-row items-center justify-between gap-3">
+        <div className="relative w-full md:w-80">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-text" />
+          <input
+            type="text"
+            placeholder="Search VIP client, phone, property..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full h-9 pl-9 pr-3 rounded-input border border-border bg-surface text-xs text-ink placeholder:text-muted-text/60 focus:outline-none focus:border-gold"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+          {/* Phase Filter */}
+          <select
+            value={filters.phase}
+            onChange={(e) => setFilters({ phase: e.target.value as any })}
+            className="h-9 rounded-input border border-border bg-surface px-2.5 text-xs text-ink focus:outline-none focus:border-gold"
+          >
+            <option value="all">All Phases</option>
+            {PIPELINE_PHASES.map((p) => (
+              <option key={p.id} value={p.id}>
+                Phase: {p.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Temperature Filter */}
+          <select
+            value={filters.temperature}
+            onChange={(e) => setFilters({ temperature: e.target.value as any })}
+            className="h-9 rounded-input border border-border bg-surface px-2.5 text-xs text-ink focus:outline-none focus:border-gold"
+          >
+            <option value="all">All Intent Levels</option>
+            <option value="hot">🔥 Hot VIP</option>
+            <option value="warm">⚡ Warm</option>
+            <option value="cold">❄️ Cold</option>
+          </select>
+
+          {/* Source Filter */}
+          <select
+            value={filters.source}
+            onChange={(e) => setFilters({ source: e.target.value as any })}
+            className="h-9 rounded-input border border-border bg-surface px-2.5 text-xs text-ink focus:outline-none focus:border-gold hidden sm:inline"
+          >
+            <option value="all">All Sources</option>
+            <option value="Instagram">Instagram (AD/Elle Decor)</option>
+            <option value="Referral">Private Referral</option>
+            <option value="Architect Partner">Architect Partner</option>
+            <option value="Google">Google Search</option>
+            <option value="Walk-in">Walk-in Studio</option>
+          </select>
+
+          {(filters.search || filters.phase !== 'all' || filters.temperature !== 'all' || filters.source !== 'all') && (
+            <button
+              onClick={resetFilters}
+              className="text-xs text-gold hover:underline px-2 h-9"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 4. Table or Kanban Board */}
+      {leadsViewMode === 'list' ? (
+        // TABLE VIEW
+        <div className="card-luxe overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-border/80 bg-surface-subtle/60 text-[10px] uppercase font-mono tracking-wider text-muted-text font-semibold">
+                  <th className="py-3 px-4 w-10 text-center">
+                    <button onClick={handleSelectAll} className="p-1 hover:text-ink">
+                      {selectedLeadIds.length === filteredLeads.length && filteredLeads.length > 0 ? (
+                        <CheckSquare className="w-4 h-4 text-gold" />
+                      ) : (
+                        <Square className="w-4 h-4" />
+                      )}
+                    </button>
+                  </th>
+                  <th className="py-3 px-4">Mandate & Property</th>
+                  <th className="py-3 px-4">Architectural Stage</th>
+                  <th className="py-3 px-4">Capital Valuation</th>
+                  <th className="py-3 px-4">Intent</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Channel</th>
+                  <th className="py-3 px-4 hidden lg:table-cell">Principal/Designer</th>
+                  <th className="py-3 px-4 text-right">Last Touch</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60 text-xs">
+                {filteredLeads.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-16 text-center text-muted-text">
+                      <p className="text-sm font-medium font-serif">No mandates match current search criteria.</p>
+                      <button
+                        onClick={resetFilters}
+                        className="mt-3 text-xs text-gold underline"
+                      >
+                        Reset Filters
+                      </button>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredLeads.map((lead) => (
+                    <LeadTableRow
+                      key={lead.id}
+                      lead={lead}
+                      isSelected={selectedLeadSet.has(lead.id)}
+                      assignee={userMap.get(lead.assignedTo)}
+                      currency={currency}
+                      onToggleSelect={toggleSelectLead}
+                      onNavigate={handleNavigateToLead}
+                    />
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        // KANBAN RUNWAY VIEW
+        <div className="flex gap-4 overflow-x-auto pb-6 scrollbar-thin pt-1">
+          {STAGES.map((stage) => {
+            const stageLeads = filteredLeads.filter((l) => l.stage === stage.id);
+            const stageTotal = stageLeads.reduce((sum, l) => sum + (l.budget || 0), 0);
+
+            return (
+              <div
+                key={stage.id}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => handleDropOnStage(stage.id)}
+                className="w-80 shrink-0 flex flex-col rounded-card border border-border bg-surface-subtle/50 p-3.5 max-h-[75vh]"
+              >
+                {/* Column Header */}
+                <div className="flex items-center justify-between pb-3 border-b border-border/80 mb-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
+                      style={{ backgroundColor: stage.color }}
+                    />
+                    <h3 className="text-xs font-bold font-serif text-ink truncate">
+                      {stage.name}
+                    </h3>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-[10px]">
+                    <span className="px-2 py-0.5 rounded-full bg-surface border border-gold/30 font-mono font-bold text-gold">
+                      {stageLeads.length}
+                    </span>
+                    <span className="font-serif font-bold text-ink tabular-nums">
+                      {formatCurrency(stageTotal, true, currency)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Column Cards List */}
+                <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+                  {stageLeads.length === 0 ? (
+                    <div className="py-8 text-center text-muted-text/50 border border-dashed border-border/80 rounded-card text-[11px] font-mono">
+                      Drop mandate here
+                    </div>
+                  ) : (
+                    stageLeads.map((lead) => {
+                      const daysInactive = daysSince(lead.lastActivityAt);
+                      const isStale = daysInactive >= 3 && stage.phase !== 'special';
+                      const assignee = users.find((u) => u.id === lead.assignedTo);
+                      const cardScore = calculateLeadScore(lead);
+
+                      return (
+                        <div
+                          key={lead.id}
+                          draggable
+                          onDragStart={() => handleDragStart(lead.id)}
+                          onClick={() => navigate(`/leads/${lead.id}`)}
+                          className={cn(
+                            'card-luxe p-3.5 space-y-2.5 cursor-grab active:cursor-grabbing hover:border-gold/60 transition-all shadow-subtle group relative overflow-hidden',
+                            draggedLeadId === lead.id && 'opacity-40'
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <MonogramAvatar name={lead.name} stageId={lead.stage} size="sm" />
+                              <div className="min-w-0">
+                                <h4 className="text-xs font-bold font-serif text-ink truncate group-hover:text-gold transition-colors">
+                                  {lead.name}
+                                </h4>
+                                <span className="text-[10px] text-muted-text font-mono">
+                                  {lead.leadCode}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <span
+                                className="text-[9px] font-mono px-1.5 py-0.2 rounded font-bold border"
+                                style={{
+                                  backgroundColor: `${cardScore.badgeColor}15`,
+                                  color: cardScore.badgeColor,
+                                  borderColor: `${cardScore.badgeColor}35`,
+                                }}
+                                title={`Lead Score: ${cardScore.totalScore}/100`}
+                              >
+                                ★ {cardScore.totalScore}
+                              </span>
+                              <TemperatureBadge temperature={lead.temperature} showIcon={false} />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between text-xs pt-1.5 border-t border-border/60">
+                            <span className="text-[11px] text-muted-text truncate">
+                              {lead.propertyType} • {lead.locality.split(',')[0]}
+                            </span>
+                            <span className="font-serif font-bold text-gold-gradient tabular-nums">
+                              {formatCurrency(lead.budget, true, currency)}
+                            </span>
+                          </div>
+
+                          {lead.latestRemarkSummary && (
+                            <p className="text-[10px] text-muted-text/80 truncate italic bg-surface px-2 py-1 rounded border border-border/50">
+                              "{lead.latestRemarkSummary}"
+                            </p>
+                          )}
+
+                          <PipelineRibbon currentStageId={lead.stage} size="compact" />
+
+                          <div className="flex items-center justify-between pt-1 text-[10px] text-muted-text">
+                            <div className="flex items-center gap-1.5">
+                              <img
+                                src={assignee?.avatar}
+                                alt={assignee?.name}
+                                className="w-4 h-4 rounded-full object-cover border border-border"
+                              />
+                              <span className="truncate max-w-[80px] font-medium">{assignee?.name.split(' ')[0]}</span>
+                            </div>
+
+                            <div className="flex items-center gap-1 font-mono">
+                              <Clock className="w-3 h-3" />
+                              <span className={cn(isStale && 'text-status-clay font-bold')}>
+                                {daysInactive === 0 ? 'Today' : `${daysInactive}d`}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Stage Transition Modal */}
+      <StageTransitionModal
+        lead={stageModalLead}
+        targetStageId={stageModalTarget}
+        isOpen={!!stageModalLead && !!stageModalTarget}
+        onClose={() => {
+          setStageModalLead(null);
+          setStageModalTarget(null);
+        }}
+      />
+
+      {/* CSV / Excel Import Modal */}
+      <CsvImportModal
+        isOpen={isCsvImportOpen}
+        onClose={() => setIsCsvImportOpen(false)}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,337 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Database,
+  CheckCircle2,
+  AlertCircle,
+  Copy,
+  ExternalLink,
+  UploadCloud,
+  DownloadCloud,
+  RefreshCw,
+  Key,
+  Globe,
+  Eye,
+  EyeOff,
+  Sparkles,
+  ShieldCheck,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { toast } from 'sonner';
+import {
+  getSupabaseConfig,
+  setSupabaseConfig,
+  testSupabaseConnection,
+  pushAllLocalDataToSupabase,
+  fetchLeadsFromSupabase,
+  fetchFollowUpsFromSupabase,
+} from '@/services/supabaseService';
+import { SUPABASE_SCHEMA_SQL } from '@/services/supabaseSchemaSql';
+import { useLeadStore } from '@/store/useLeadStore';
+import { useFollowUpStore } from '@/store/useFollowUpStore';
+import { useQuotationStore } from '@/store/useQuotationStore';
+import { useProjectStore } from '@/store/useProjectStore';
+
+export function SupabaseConfigCard() {
+  const currentConfig = getSupabaseConfig();
+  const [url, setUrl] = useState(currentConfig.url);
+  const [anonKey, setAnonKey] = useState(currentConfig.anonKey);
+  const [showKey, setShowKey] = useState(false);
+  const [isTesting, setIsTesting] = useState(false);
+  const [isPushing, setIsPushing] = useState(false);
+  const [isPulling, setIsPulling] = useState(false);
+  const [copiedSql, setCopiedSql] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<{
+    checked: boolean;
+    connected: boolean;
+    latencyMs: number;
+    message: string;
+  }>({
+    checked: false,
+    connected: false,
+    latencyMs: 0,
+    message: '',
+  });
+
+  const leads = useLeadStore((s) => s.leads);
+  const activities = useLeadStore((s) => s.activities);
+  const importSheetLeads = useLeadStore((s) => s.importSheetLeads);
+  const followUps = useFollowUpStore((s) => s.followUps);
+  const quotations = useQuotationStore((s) => s.quotations);
+  const projects = useProjectStore((s) => s.projects);
+
+  // Auto-check connection if already configured
+  useEffect(() => {
+    if (currentConfig.isConfigured) {
+      testSupabaseConnection().then((res) => {
+        setConnectionStatus({
+          checked: true,
+          connected: res.success,
+          latencyMs: res.latencyMs,
+          message: res.message,
+        });
+      });
+    }
+  }, []);
+
+  const handleSaveAndTest = async () => {
+    if (!url.trim() || !anonKey.trim()) {
+      toast.error('Please enter both Supabase Project URL and Anon Public Key.');
+      return;
+    }
+
+    setSupabaseConfig(url, anonKey);
+    setIsTesting(true);
+
+    try {
+      const res = await testSupabaseConnection();
+      setConnectionStatus({
+        checked: true,
+        connected: res.success,
+        latencyMs: res.latencyMs,
+        message: res.message,
+      });
+
+      if (res.success) {
+        toast.success('Connected to Supabase PostgreSQL Database!', {
+          description: `Latency: ${res.latencyMs}ms. Real-time cloud sync active.`,
+        });
+      } else {
+        toast.error('Supabase connection check failed', {
+          description: res.message,
+        });
+      }
+    } catch (err: any) {
+      toast.error(`Connection error: ${err.message}`);
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
+  const handleCopySql = () => {
+    navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
+    setCopiedSql(true);
+    toast.success('Supabase SQL Schema copied to clipboard!', {
+      description: 'Open Supabase > SQL Editor > Paste & click Run.',
+    });
+    setTimeout(() => setCopiedSql(false), 2500);
+  };
+
+  const handlePushAllData = async () => {
+    const config = getSupabaseConfig();
+    if (!config.isConfigured) {
+      toast.error('Please connect your Supabase database first.');
+      return;
+    }
+
+    setIsPushing(true);
+    try {
+      const result = await pushAllLocalDataToSupabase({
+        leads,
+        activities,
+        followUps,
+        quotations,
+        projects,
+      });
+      toast.success('Uploaded all local data to Supabase Cloud Database!', {
+        description: `Synced ${result.totalLeads} leads, ${result.totalFollowups} follow-ups, ${result.totalQuotations} quotes & ${result.totalProjects} projects.`,
+      });
+    } catch (err: any) {
+      toast.error(`Upload error: ${err.message}`);
+    } finally {
+      setIsPushing(false);
+    }
+  };
+
+  const handlePullCloudData = async () => {
+    const config = getSupabaseConfig();
+    if (!config.isConfigured) {
+      toast.error('Please connect your Supabase database first.');
+      return;
+    }
+
+    setIsPulling(true);
+    try {
+      const remoteLeads = await fetchLeadsFromSupabase();
+      if (remoteLeads.length > 0) {
+        importSheetLeads(remoteLeads, { replace: true });
+        toast.success(`Pulled ${remoteLeads.length} leads from Supabase Cloud DB!`);
+      } else {
+        toast.info('No leads found in Supabase leads table yet. Click "Push Local Data" to upload your current pipeline.');
+      }
+    } catch (err: any) {
+      toast.error(`Pull error: ${err.message}`);
+    } finally {
+      setIsPulling(false);
+    }
+  };
+
+  return (
+    <div className="card-luxe p-5 sm:p-6 space-y-5 border border-gold/40 relative overflow-hidden">
+      {/* Background ambient gold tint */}
+      <div className="ambient-glow-gold -top-20 -right-20 opacity-30 pointer-events-none" />
+
+      {/* Header with Cloud DB Title and Live Status */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/80 pb-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-ink/10 dark:bg-ink border border-gold/40 flex items-center justify-center text-gold shadow-gold-sm">
+            <Database className="w-5 h-5 text-gold" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="font-serif font-bold text-lg text-ink">
+                Cloud Database (Supabase PostgreSQL)
+              </h3>
+              {connectionStatus.checked && (
+                <span
+                  className={`text-[10px] font-mono px-2 py-0.5 rounded-full flex items-center gap-1 font-semibold ${
+                    connectionStatus.connected
+                      ? 'bg-status-sage/15 text-status-sage border border-status-sage/30'
+                      : 'bg-status-clay/15 text-status-clay border border-status-clay/30'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      connectionStatus.connected ? 'bg-status-sage animate-pulse' : 'bg-status-clay'
+                    }`}
+                  />
+                  {connectionStatus.connected ? `Live Connected (${connectionStatus.latencyMs}ms)` : 'Offline / Check Keys'}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-muted-text mt-0.5">
+              Syncs leads, client remarks, follow-ups, and quotations in real-time across your entire team's laptops and mobile phones.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <a
+            href="https://supabase.com/dashboard"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-2 rounded-input border border-border/80 hover:border-gold/40 bg-surface text-xs font-medium text-ink transition-colors flex items-center gap-1.5"
+          >
+            <span>Supabase Dashboard</span>
+            <ExternalLink className="w-3.5 h-3.5 text-gold" />
+          </a>
+        </div>
+      </div>
+
+      {/* Quick 3-Step Setup Guidance Accordion/Banner */}
+      <div className="p-3.5 rounded-xl bg-surface-subtle/80 border border-border/70 text-xs space-y-1.5">
+        <span className="font-mono text-[10px] uppercase tracking-wider text-gold font-bold flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5" />
+          How to connect in 2 minutes:
+        </span>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] text-muted-text pt-1">
+          <div className="p-2 rounded-lg bg-surface border border-border/60">
+            <strong className="text-ink block">1. Create Project</strong>
+            Create a free project on Supabase.
+          </div>
+          <div className="p-2 rounded-lg bg-surface border border-border/60">
+            <strong className="text-ink block">2. Run SQL Schema</strong>
+            Click below to copy SQL schema and run in Supabase SQL Editor.
+          </div>
+          <div className="p-2 rounded-lg bg-surface border border-border/60">
+            <strong className="text-ink block">3. Paste Keys Below</strong>
+            Paste your Project URL & Anon key, then click Save & Connect.
+          </div>
+        </div>
+      </div>
+
+      {/* Database Credentials Form */}
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="text-[11px] font-mono uppercase tracking-wider text-muted-text font-semibold flex items-center gap-1.5 mb-1.5">
+              <Globe className="w-3.5 h-3.5 text-gold" />
+              Supabase Project URL
+            </label>
+            <Input
+              placeholder="https://xyzabcdefg.supabase.co"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              className="font-mono text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="text-[11px] font-mono uppercase tracking-wider text-muted-text font-semibold flex items-center gap-1.5 mb-1.5">
+              <Key className="w-3.5 h-3.5 text-gold" />
+              Supabase Anon (Public) API Key
+            </label>
+            <div className="relative">
+              <Input
+                type={showKey ? 'text' : 'password'}
+                placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                value={anonKey}
+                onChange={(e) => setAnonKey(e.target.value)}
+                className="font-mono text-xs pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey(!showKey)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-text hover:text-ink p-1"
+                title={showKey ? 'Hide key' : 'Show key'}
+              >
+                {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Action Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleCopySql}
+              className="text-xs font-mono border-gold/40 text-gold hover:bg-gold/10"
+            >
+              <Copy className="w-3.5 h-3.5 mr-1.5" />
+              {copiedSql ? 'Copied SQL Script!' : 'Copy Supabase SQL Setup'}
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleSaveAndTest}
+              disabled={isTesting}
+              className="text-xs font-semibold"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isTesting ? 'animate-spin' : ''}`} />
+              {isTesting ? 'Testing...' : 'Save & Test Connection'}
+            </Button>
+
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handlePushAllData}
+              disabled={isPushing}
+              className="btn-gold-luxe text-xs font-bold"
+            >
+              <UploadCloud className={`w-3.5 h-3.5 mr-1.5 ${isPushing ? 'animate-bounce' : ''}`} />
+              {isPushing ? 'Pushing Data...' : 'Push Local Data to Cloud DB'}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handlePullCloudData}
+              disabled={isPulling}
+              className="text-xs font-medium border-border"
+            >
+              <DownloadCloud className={`w-3.5 h-3.5 mr-1.5 ${isPulling ? 'animate-pulse' : ''}`} />
+              {isPulling ? 'Pulling...' : 'Pull Cloud DB'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+

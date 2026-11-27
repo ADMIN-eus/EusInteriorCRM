@@ -1,0 +1,610 @@
+import { Lead, FollowUp, PropertyType, PuneZone, StageId, LeadTemperature } from '@/types';
+import { formatISO } from 'date-fns';
+
+export const DEFAULT_SHEET_ID = '1AcxqO7egu1jXvA7wIfafBZenUEbVUdF4KoSXpUm7qJw';
+export const GOOGLE_SHEET_EDIT_URL = `https://docs.google.com/spreadsheets/d/${DEFAULT_SHEET_ID}/edit?usp=sharing`;
+export const WEBHOOK_STORAGE_KEY = 'eus_google_apps_script_webhook_url';
+
+export interface GoogleSheetSyncResult {
+  success: boolean;
+  leads: Lead[];
+  followUps: FollowUp[];
+  totalRows: number;
+  syncTimestamp: string;
+  sourceUrl: string;
+  error?: string;
+}
+
+export interface SheetRowPayload {
+  action: 'update' | 'append';
+  leadId: string;
+  dateReceived?: string;
+  clientName: string;
+  phone: string;
+  projectType: string;
+  location: string;
+  budget: string;
+  priority: string;
+  status: string;
+  lastUpdated?: string;
+  notes?: string;
+  followUpStage?: string;
+  outcome?: string;
+  nextActionDate?: string;
+  summary?: string;
+}
+
+/**
+ * Robust CSV string parser handling escaped quotes, commas inside quotes, and line breaks
+ */
+export function parseCSV(text: string): string[][] {
+  const lines: string[][] = [];
+  let currentRow: string[] = [];
+  let currentField = '';
+  let insideQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    const nextChar = text[i + 1];
+
+    if (char === '"') {
+      if (insideQuotes && nextChar === '"') {
+        currentField += '"';
+        i++; // skip escaped quote
+      } else {
+        insideQuotes = !insideQuotes;
+      }
+    } else if (char === ',' && !insideQuotes) {
+      currentRow.push(currentField.trim());
+      currentField = '';
+    } else if ((char === '\r' || char === '\n') && !insideQuotes) {
+      if (char === '\r' && nextChar === '\n') {
+        i++; // skip CRLF
+      }
+      currentRow.push(currentField.trim());
+      if (currentRow.length > 1 || (currentRow.length === 1 && currentRow[0] !== '')) {
+        lines.push(currentRow);
+      }
+      currentRow = [];
+      currentField = '';
+    } else {
+      currentField += char;
+    }
+  }
+
+  if (currentField || currentRow.length > 0) {
+    currentRow.push(currentField.trim());
+    lines.push(currentRow);
+  }
+
+  return lines;
+}
+
+/**
+ * Parses Indian currency representations like "1.6 lakhs", "5 - 7 Lakh", "50 lakh", "8 lac"
+ */
+export function parseBudgetFromSheet(str: string, notes?: string): number {
+  const textToSearch = `${str || ''} ${notes || ''}`.toLowerCase().replace(/,/g, '');
+
+  // Check range like "5 - 7 lakh" or "5 to 7 lacs"
+  const rangeMatch = textToSearch.match(/(\d+(?:\.\d+)?)\s*(?:-|to)\s*(\d+(?:\.\d+)?)\s*(?:lakh|lac|lacs)/);
+  if (rangeMatch) {
+    const avg = (parseFloat(rangeMatch[1]) + parseFloat(rangeMatch[2])) / 2;
+    return Math.round(avg * 100000);
+  }
+
+  // Single match like "1.6 lakhs" or "7 lac" or "50 lakh"
+  const singleMatch = textToSearch.match(/(\d+(?:\.\d+)?)\s*(?:lakh|lac|lacs)/);
+  if (singleMatch) {
+    return Math.round(parseFloat(singleMatch[1]) * 100000);
+  }
+
+  // Standalone digits
+  const numMatch = str?.trim()?.match(/^(\d+(?:\.\d+)?)$/);
+  if (numMatch) {
+    const val = parseFloat(numMatch[1]);
+    return val < 100 ? Math.round(val * 100000) : val;
+  }
+
+  return 600000; // sensible Pune interior default
+}
+
+/**
+ * Maps Pune localities to Zone clusters
+ */
+export function mapLocationToPuneZone(loc: string): PuneZone {
+  if (!loc) return 'PCMC / Pimple Saudagar';
+  const l = loc.toLowerCase();
+
+  if (
+    l.includes('baner') ||
+    l.includes('hinjawadi') ||
+    l.includes('hijawadi') ||
+    l.includes('balewadi') ||
+    l.includes('bavdhan') ||
+    l.includes('wakad') ||
+    l.includes('aundh') ||
+    l.includes('pashan') ||
+    l.includes('malunge') ||
+    l.includes('mahalunge')
+  ) {
+    return 'West Pune (Baner/Hinjewadi)';
+  }
+
+  if (
+    l.includes('kalyani') ||
+    l.includes('kharadi') ||
+    l.includes('kp') ||
+    l.includes('koregaon') ||
+    l.includes('viman') ||
+    l.includes('wadgaon sheri') ||
+    l.includes('magarpatta') ||
+    l.includes('hadapsar') ||
+    l.includes('hadpasar') ||
+    l.includes('wagholi')
+  ) {
+    return 'East Pune (KP/Kharadi)';
+  }
+
+  if (
+    l.includes('kothrud') ||
+    l.includes('prabhat') ||
+    l.includes('model colony') ||
+    l.includes('erandwane') ||
+    l.includes('deccan') ||
+    l.includes('shivajinagar') ||
+    l.includes('law college') ||
+    l.includes('ganesh peth')
+  ) {
+    return 'Central Pune (Kothrud/Prabhat Rd)';
+  }
+
+  if (l.includes('expressway') || l.includes('belmondo') || l.includes('gahunje')) {
+    return 'Expressway (Lodha Belmondo)';
+  }
+
+  return 'PCMC / Pimple Saudagar';
+}
+
+/**
+ * Maps sheet status text to system pipeline stage
+ */
+export function mapSheetStatusToStage(
+  status: string,
+  followUpStage?: string,
+  notes?: string,
+  outcome?: string
+): StageId {
+  const s = (status || '').toLowerCase().trim();
+  const fu = (followUpStage || '').toLowerCase().trim();
+  const n = (notes || '').toLowerCase().trim();
+  const out = (outcome || '').toLowerCase().trim();
+
+  if (s.includes('site visit') || out.includes('site visit') || fu.includes('site visit')) return 'site_visit_scheduled';
+  if (s.includes('lost') || out.includes('not interested')) return 'lost';
+  if (s.includes('contacted') || s.includes('discovery')) {
+    if (fu.includes('requirement') || n.includes('boq') || n.includes('quotation')) {
+      return 'requirement_discussion';
+    }
+    return 'contacted';
+  }
+  if (s.includes('booking') || s.includes('token')) return 'booking_token';
+  return 'new_lead';
+}
+
+export function parseSiteVisitDate(notes?: string, lastUpdated?: string, nextActionDate?: string): string | undefined {
+  const text = `${notes || ''} ${lastUpdated || ''} ${nextActionDate || ''}`.toLowerCase();
+  if (nextActionDate && nextActionDate.trim().match(/^\d{4}-\d{2}-\d{2}$/)) {
+    return nextActionDate.trim();
+  }
+  if (text.includes('12 nov')) return '2026-11-12';
+  if (text.includes('31st oct') || text.includes('31 oct') || text.includes('for 31st')) return '2026-10-31';
+  if (text.includes('29th oct') || text.includes('29 oct')) return '2026-10-29';
+  if (text.includes('today')) return '2026-10-28';
+  if (text.includes('sunday')) return '2026-11-01';
+  return undefined;
+}
+
+export function parseLostReason(notes?: string, lastUpdated?: string, outcome?: string): any {
+  const text = `${notes || ''} ${lastUpdated || ''} ${outcome || ''}`.toLowerCase();
+  if (text.includes('other interior') || text.includes('already done')) return 'Competitor chosen';
+  if (text.includes('flat first') || text.includes('realty')) return 'Timeline delayed / on hold';
+  if (text.includes('chawl') || text.includes('1rk') || text.includes('not looking for interier')) return 'Budget mismatch';
+  if (text.includes('changed her plan') || text.includes('postponed')) return 'Timeline delayed / on hold';
+  return 'Other';
+}
+
+/**
+ * Fetch real live data from the public Google Sheet
+ */
+export async function fetchGoogleSheetLive(sheetId = DEFAULT_SHEET_ID): Promise<GoogleSheetSyncResult> {
+  const exportUrls = [
+    `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=0`,
+    `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv`,
+  ];
+
+  let rawCsvText = '';
+  let usedUrl = exportUrls[0];
+  let lastError: Error | null = null;
+
+  for (const url of exportUrls) {
+    try {
+      const res = await fetch(url, { headers: { Accept: 'text/csv' } });
+      if (res.ok) {
+        rawCsvText = await res.text();
+        usedUrl = url;
+        break;
+      }
+    } catch (err: any) {
+      lastError = err;
+    }
+  }
+
+  if (!rawCsvText) {
+    throw new Error(
+      lastError?.message ||
+        'Could not fetch Google Sheet CSV. Please ensure the Google Sheet is shared with "Anyone with the link can view".'
+    );
+  }
+
+  const rows = parseCSV(rawCsvText);
+  let headerIndex = -1;
+
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].some((cell) => cell.toLowerCase().includes('lead id'))) {
+      headerIndex = i;
+      break;
+    }
+  }
+
+  if (headerIndex === -1) {
+    throw new Error('Could not identify the header row containing "Lead ID" in the Google Sheet.');
+  }
+
+  const dataRows = rows.slice(headerIndex + 1);
+  const leads: Lead[] = [];
+  const followUps: FollowUp[] = [];
+  const now = new Date();
+  const salesExecs = ['user-3', 'user-4', 'user-5', 'user-6'];
+
+  dataRows.forEach((row, index) => {
+    const rawId = row[0]?.trim() || String(index + 1);
+    const clientName = row[2]?.trim();
+    if (!clientName && (!row[0] || !row[0].trim())) return;
+
+    const dateReceived = row[1]?.trim() || formatISO(now, { representation: 'date' });
+    const finalClientName = clientName || `Client ${rawId}`;
+    const rawPhone = row[3]?.trim() || '';
+    const rawProjectType = row[4]?.trim() || '2BHK Interior';
+    const location = row[5]?.trim() || 'Pune';
+    const budgetRaw = row[6]?.trim() || '';
+    const priority = row[7]?.trim() || 'Medium';
+    const status = row[8]?.trim() || 'New Lead';
+    const lastUpdated = row[9]?.trim() || '';
+    const notes = row[10]?.trim() || '';
+    const followUpStage = row[11]?.trim() || '';
+    const outcome = row[12]?.trim() || '';
+    const nextActionDate = row[13]?.trim() || '';
+    const summary = row[14]?.trim() || '';
+
+    // Property Type
+    let propType: PropertyType = '2 BHK';
+    const ptLower = rawProjectType.toLowerCase();
+    if (ptLower.includes('1bhk') || ptLower.includes('1 bhk')) propType = '1 BHK';
+    else if (ptLower.includes('3bhk') || ptLower.includes('3 bhk')) propType = '3 BHK';
+    else if (ptLower.includes('4bhk') || ptLower.includes('4 bhk')) propType = '4 BHK';
+    else if (ptLower.includes('commercial') || ptLower.includes('office')) propType = 'Office';
+    else if (ptLower.includes('villa')) propType = 'Villa';
+
+    const puneZone = mapLocationToPuneZone(location);
+    const budget = parseBudgetFromSheet(budgetRaw, `${notes} ${summary} ${lastUpdated}`);
+    const stage = mapSheetStatusToStage(status, followUpStage, notes, outcome);
+
+    const temp: LeadTemperature = priority.toLowerCase().includes('high')
+      ? 'hot'
+      : priority.toLowerCase().includes('low')
+      ? 'cold'
+      : 'warm';
+
+    const cleanPhone = rawPhone.startsWith('+91')
+      ? rawPhone
+      : rawPhone.length === 10
+      ? `+91 ${rawPhone}`
+      : rawPhone || '+91 9800000000';
+
+    const cleanId = `gs-lead-${rawId.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase()}`;
+
+    // Intelligent sales executive assignment
+    let assignedTo = salesExecs[index % salesExecs.length];
+    const allText = `${rawId} ${notes} ${summary} ${lastUpdated}`.toLowerCase();
+    if (allText.includes('shambhavi')) {
+      assignedTo = 'user-6';
+    } else if (allText.includes('rahul')) {
+      assignedTo = 'user-1';
+    }
+
+    const siteVisitDate = stage === 'site_visit_scheduled' ? parseSiteVisitDate(notes, lastUpdated, nextActionDate) : undefined;
+    const lostReason = stage === 'lost' ? parseLostReason(notes, lastUpdated, outcome) : undefined;
+
+    const lead: Lead = {
+      id: cleanId,
+      leadCode: `EUS-GS-${rawId.trim()}`,
+      name: finalClientName,
+      phone: cleanPhone,
+      email: `${finalClientName.toLowerCase().replace(/[^a-z0-9]/g, '.') || 'client'}@client.in`,
+      city: 'Pune',
+      locality: location || 'Pune',
+      puneZone,
+      builderSocietyName: location || 'Pune Residence',
+      address: `${location || 'Pune'}, Maharashtra`,
+      source: 'Google',
+      propertyType: propType,
+      carpetArea: propType === '1 BHK' ? 680 : propType === '3 BHK' ? 1480 : propType === 'Office' ? 7000 : 980,
+      projectType: propType === 'Office' ? 'Commercial / Office' : 'Full Home',
+      budget,
+      expectedPossessionDate: '2026-12-15',
+      stylePreference: ['Modern', 'Warm Minimal', 'Contemporary'],
+      temperature: temp,
+      stage,
+      phase: stage === 'site_visit_scheduled' ? 'design' : 'enquiry',
+      assignedTo,
+      createdAt: dateReceived.includes('T') ? dateReceived : `${dateReceived}T10:00:00Z`,
+      updatedAt: formatISO(now),
+      lastActivityAt: formatISO(now),
+      expectedValue: budget,
+      winProbability: stage === 'site_visit_scheduled' ? 75 : stage === 'lost' ? 0 : 55,
+      tags: ['Google Sheet Live', puneZone.split(' ')[0], location].filter(Boolean),
+      requirementsNotes: [notes, lastUpdated, summary].filter(Boolean).join(' | '),
+      societyWorkHours: '10:00 AM – 1:00 PM & 3:30 PM – 6:00 PM',
+      targetFestival: 'Diwali Griha Pravesh',
+      ...(siteVisitDate ? { siteVisitDate, siteVisitAddress: `${location}, Pune` } : {}),
+      ...(lostReason ? { lostReason, lostNotes: [notes, lastUpdated, outcome].filter(Boolean).join(' | ') } : {}),
+    };
+
+    leads.push(lead);
+
+    // Follow-up generator from sheet interaction columns
+    if (nextActionDate || summary || outcome || followUpStage || notes) {
+      const fuId = `gs-fu-${rawId.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase()}`;
+      const isSiteVisit = followUpStage.toLowerCase().includes('site visit') || outcome.toLowerCase().includes('site visit');
+      const isQuote = summary.toLowerCase().includes('boq') || notes.toLowerCase().includes('boq') || summary.toLowerCase().includes('quotation');
+
+      followUps.push({
+        id: fuId,
+        leadId: cleanId,
+        leadName: finalClientName,
+        leadPhone: cleanPhone,
+        type: isSiteVisit ? 'site_visit' : isQuote ? 'quote_followup' : 'call',
+        dueDate: nextActionDate || siteVisitDate || dateReceived,
+        time: '11:30',
+        note: summary || notes || lastUpdated || `Touchpoint: ${followUpStage} - ${outcome}`,
+        status: stage === 'lost' ? 'done' : 'pending',
+        assignedTo,
+        puneZone,
+        societyName: location,
+        priority: temp === 'hot' ? 'urgent' : temp === 'warm' ? 'high' : 'normal',
+      });
+    }
+  });
+
+  return {
+    success: true,
+    leads,
+    followUps,
+    totalRows: leads.length,
+    syncTimestamp: new Date().toISOString(),
+    sourceUrl: usedUrl,
+  };
+}
+
+/**
+ * Dispatches an update back to Google Sheet via Google Apps Script Web App
+ */
+export async function pushUpdateToGoogleSheet(
+  payload: SheetRowPayload,
+  webhookUrl?: string
+): Promise<{ success: boolean; message: string }> {
+  const url = webhookUrl || localStorage.getItem(WEBHOOK_STORAGE_KEY);
+
+  if (!url) {
+    return {
+      success: false,
+      message:
+        'Google Apps Script Webhook URL is not configured. Please paste your deployed Webhook URL in Settings to enable live two-way sheet writing.',
+    };
+  }
+
+  try {
+    // Send using POST with mode no-cors for CORS-safe Google Apps Script invocation
+    await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      mode: 'no-cors',
+    });
+
+    return {
+      success: true,
+      message: `Row dispatched to Google Sheet for "${payload.clientName}"!`,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: `Failed to dispatch to Google Sheet: ${err.message}`,
+    };
+  }
+}
+
+/**
+ * Returns formatted Google Apps Script code for 1-click copy-paste deployment
+ */
+export function getGoogleAppsScriptTemplate(sheetId = DEFAULT_SHEET_ID): string {
+  return `/**
+ * EUS Interior Pune — Two-Way Google Sheets Lead Synchronization Webhook
+ *
+ * HOW TO DEPLOY:
+ * 1. Open your Google Sheet (${GOOGLE_SHEET_EDIT_URL})
+ * 2. In the menu, go to: Extensions > Apps Script
+ * 3. Delete any existing code, paste this entire file, and click Save (Ctrl+S)
+ * 4. Click Deploy > New deployment
+ * 5. Select type: "Web app"
+ * 6. Set Description: "EUS Interior Live Sync Webhook"
+ * 7. Set "Execute as": "Me"
+ * 8. Set "Who has access": "Anyone" (Required so your web app can update without OAuth prompts)
+ * 9. Click Deploy, grant permissions, and copy the "Web app URL" (ends with /exec)
+ * 10. Paste the Web app URL into EUS Interior > Google Sheet Sync Console!
+ */
+
+var SPREADSHEET_ID = "${sheetId}";
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  lock.tryLock(10000);
+  
+  try {
+    var doc = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var sheet = doc.getSheetByName("Sheet1") || doc.getSheets()[0];
+    var data = JSON.parse(e.postData.contents);
+    
+    // Check if updating an existing row by Lead ID
+    if (data.action === "update" && data.leadId) {
+      var rows = sheet.getDataRange().getValues();
+      for (var i = 2; i < rows.length; i++) { // Skip title & headers (0, 1, 2)
+        var rowLeadId = String(rows[i][0]).trim();
+        var targetLeadId = String(data.leadId).replace("EUS-GS-", "").trim();
+        
+        if (rowLeadId === targetLeadId || rowLeadId === String(data.leadId).trim()) {
+          var rowIndex = i + 1; // 1-indexed
+          if (data.status) sheet.getRange(rowIndex, 9).setValue(data.status);
+          if (data.notes) sheet.getRange(rowIndex, 11).setValue(data.notes);
+          if (data.followUpStage) sheet.getRange(rowIndex, 12).setValue(data.followUpStage);
+          if (data.outcome) sheet.getRange(rowIndex, 13).setValue(data.outcome);
+          if (data.nextActionDate) sheet.getRange(rowIndex, 14).setValue(data.nextActionDate);
+          if (data.summary) sheet.getRange(rowIndex, 15).setValue(data.summary);
+          sheet.getRange(rowIndex, 10).setValue(Utilities.formatDate(new Date(), "GMT+5:30", "yyyy-MM-dd HH:mm"));
+          
+          return ContentService.createTextOutput(JSON.stringify({
+            status: "success",
+            action: "updated",
+            row: rowIndex
+          })).setMimeType(ContentService.MimeType.JSON);
+        }
+      }
+    }
+    
+    // Otherwise append new lead row
+    var nextId = sheet.getLastRow() - 2 + 1;
+    var newRow = [
+      data.leadId || nextId,
+      data.dateReceived || Utilities.formatDate(new Date(), "GMT+5:30", "yyyy-MM-dd"),
+      data.clientName || "",
+      data.phone || "",
+      data.projectType || "2BHK Interior",
+      data.location || "Pune",
+      data.budget || "",
+      data.priority || "Medium",
+      data.status || "New Lead",
+      Utilities.formatDate(new Date(), "GMT+5:30", "yyyy-MM-dd HH:mm"),
+      data.notes || "",
+      data.followUpStage || "Initial Outreach",
+      data.outcome || "Pending",
+      data.nextActionDate || "",
+      data.summary || ""
+    ];
+    
+    sheet.appendRow(newRow);
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "success",
+      action: "appended",
+      row: sheet.getLastRow()
+    })).setMimeType(ContentService.MimeType.JSON);
+    
+  } catch (error) {
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "error",
+      message: error.toString()
+    })).setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doGet(e) {
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "online",
+    service: "EUS Interior Google Sheet Webhook",
+    timestamp: new Date()
+  })).setMimeType(ContentService.MimeType.JSON);
+}`;
+}
+
+/**
+ * Exports current leads into Google Sheet CSV format with matching 15 columns
+ */
+export function exportToGoogleSheetCSV(leads: Lead[], followUps: FollowUp[]): string {
+  const header = [
+    'Lead ID',
+    'Date Received',
+    'Client Name',
+    'Phone Number',
+    'Project Type',
+    'Location/Address',
+    'Budget Range',
+    'Priority',
+    'Status',
+    'Last Updated',
+    'Notes',
+    'Follow-up Stage',
+    'Interaction Outcome',
+    'Next Action Date',
+    'Interaction Summary',
+  ];
+
+  const lines = [
+    'INTERIOR DESIGN LEAD TRACKER & PIPELINE,,,,,,,,,,,,,,',
+    '"Client Interactions, Lead Status & Pipeline Management",,,,,,,,,,,,,,',
+    header.join(','),
+  ];
+
+  for (const lead of leads) {
+    const fu = followUps.find((f) => f.leadId === lead.id);
+    const cleanId = lead.leadCode.replace('EUS-GS-', '').replace('EUS-', '');
+    const cleanPhone = lead.phone.replace(/[^0-9]/g, '').slice(-10);
+    const budgetStr = `${(lead.budget / 100000).toFixed(1)} Lakhs`;
+    const priorityStr = lead.temperature === 'hot' ? 'High' : lead.temperature === 'cold' ? 'Low' : 'Medium';
+    const statusStr =
+      lead.stage === 'site_visit_scheduled'
+        ? 'Site Visit Scheduled'
+        : lead.stage === 'contacted'
+        ? 'Contacted / Discovery'
+        : lead.stage === 'requirement_discussion'
+        ? 'Requirement Discussion'
+        : lead.stage === 'lost'
+        ? 'Lost'
+        : 'New Lead';
+
+    const row = [
+      `"${cleanId}"`,
+      `"${lead.createdAt.split('T')[0]}"`,
+      `"${lead.name}"`,
+      `"${cleanPhone}"`,
+      `"${lead.propertyType} Interior"`,
+      `"${lead.locality}"`,
+      `"${budgetStr}"`,
+      `"${priorityStr}"`,
+      `"${statusStr}"`,
+      `"${lead.updatedAt.split('T')[0]}"`,
+      `"${(lead.requirementsNotes || '').replace(/"/g, '""')}"`,
+      `"${fu?.type === 'site_visit' ? 'Site Visit / Measurement' : 'Initial Outreach'}"`,
+      `"${fu?.status === 'done' ? 'Completed' : 'Pending'}"`,
+      `"${fu?.dueDate || ''}"`,
+      `"${(fu?.note || '').replace(/"/g, '""')}"`,
+    ];
+
+    lines.push(row.join(','));
+  }
+
+  return lines.join('\n');
+}

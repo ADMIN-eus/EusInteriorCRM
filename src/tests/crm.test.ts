@@ -1,0 +1,239 @@
+import { describe, test, expect } from 'bun:test';
+import { calculateLeadScore, selectAssignee } from '@/lib/leadScoring';
+import { convertLeadToProject } from '@/lib/projectConversion';
+import { Lead } from '@/types';
+
+describe('1. Lead Scoring Engine', () => {
+  test('calculates A+ Ultra-VIP tier for high-budget penthouse mandates', () => {
+    const vipLead: Partial<Lead> = {
+      budget: 6500000, // ₹65 Lakhs
+      carpetArea: 3200,
+      propertyType: 'Penthouse',
+      stage: 'negotiation',
+      source: 'Referral',
+    };
+
+    const score = calculateLeadScore(vipLead);
+    expect(score.totalScore).toBeGreaterThanOrEqual(80);
+    expect(score.tier).toBe('A+ Ultra-VIP');
+    expect(score.badgeColor).toBe('#D4AF37');
+    expect(score.factors.length).toBe(4);
+  });
+
+  test('calculates B/C tier for entry-level small mandates', () => {
+    const modestLead: Partial<Lead> = {
+      budget: 450000, // ₹4.5 Lakhs
+      carpetArea: 650,
+      propertyType: '1 BHK',
+      stage: 'new_lead',
+      source: 'Website',
+    };
+
+    const score = calculateLeadScore(modestLead);
+    expect(score.totalScore).toBeLessThan(65);
+    expect(score.tier === 'B Qualified' || score.tier === 'C Low Priority').toBe(true);
+  });
+});
+
+describe('2. Smart Auto-Assignment Engine', () => {
+  const users = [
+    { id: 'user-1', name: 'Rahul Upadhyay', role: 'manager', status: 'active' },
+    { id: 'user-2', name: 'Satyam Raj', role: 'sales_executive', status: 'active' },
+    { id: 'user-3', name: 'Shambhavi', role: 'sales_executive', status: 'active' },
+  ];
+
+  test('assigns high-value budget (>= ₹40L) mandates to Manager/Owner under budget_tier strategy', () => {
+    const existingLeads = [
+      { assignedTo: 'user-2', stage: 'new_lead' },
+      { assignedTo: 'user-3', stage: 'new_lead' },
+    ];
+
+    const assignedId = selectAssignee(users, existingLeads, 5000000, 'by_budget_tier');
+    expect(assignedId).toBe('user-1'); // Assigned to Manager Rahul
+  });
+
+  test('distributes based on workload to designer with fewest active leads', () => {
+    const existingLeads = [
+      { assignedTo: 'user-2', stage: 'new_lead' },
+      { assignedTo: 'user-2', stage: 'contacted' },
+      { assignedTo: 'user-3', stage: 'new_lead' }, // user-3 has only 1 lead
+    ];
+
+    const assignedId = selectAssignee(users, existingLeads, 1500000, 'by_workload');
+    // user-1 has 0 leads, user-3 has 1 lead -> user-1 should be chosen
+    expect(assignedId).toBe('user-1');
+  });
+});
+
+describe('3. Quotation Financial Mathematics', () => {
+  test('accurately calculates subtotal, discount, 18% GST and grand total', () => {
+    const items = [
+      { quantity: 40, unitRate: 3000 }, // 120,000
+      { quantity: 10, unitRate: 8000 }, // 80,000
+    ];
+
+    const subtotal = items.reduce((sum, it) => sum + it.quantity * it.unitRate, 0);
+    expect(subtotal).toBe(200000);
+
+    const discountPercent = 10;
+    const discountAmount = Math.round(subtotal * (discountPercent / 100));
+    expect(discountAmount).toBe(20000);
+
+    const taxableAmount = subtotal - discountAmount;
+    expect(taxableAmount).toBe(180000);
+
+    const gstAmount = Math.round(taxableAmount * 0.18);
+    expect(gstAmount).toBe(32400);
+
+    const grandTotal = taxableAmount + gstAmount;
+    expect(grandTotal).toBe(212400);
+  });
+});
+
+describe('4. Lead to Active Project Conversion', () => {
+  test('creates 6 interior milestones and 4-stage payment schedule with token recorded', () => {
+    const lead: Lead = {
+      id: 'gs-test-lead-1',
+      leadCode: 'EUS-TEST-01',
+      name: 'Aditya Birla Pune',
+      phone: '+91 98900 11223',
+      email: 'aditya@client.in',
+      city: 'Pune',
+      locality: 'Kalyani Nagar',
+      source: 'Referral',
+      propertyType: '4 BHK',
+      carpetArea: 2400,
+      projectType: 'Full Home',
+      budget: 4000000, // ₹40 Lakhs
+      expectedPossessionDate: '2026-12-31',
+      stylePreference: ['Modern Luxury'],
+      temperature: 'hot',
+      stage: 'negotiation',
+      phase: 'sales',
+      assignedTo: 'user-2',
+      createdAt: '2026-11-01T10:00:00Z',
+      updatedAt: '2026-11-01T10:00:00Z',
+      lastActivityAt: '2026-11-01T10:00:00Z',
+      expectedValue: 4000000,
+      winProbability: 80,
+      tags: ['Luxury', 'Kalyani Nagar'],
+    };
+
+    const project = convertLeadToProject(
+      lead,
+      { id: 'user-1', name: 'Rahul Upadhyay' },
+      400000 // ₹4 Lakhs token
+    );
+
+    expect(project.clientName).toBe('Aditya Birla Pune');
+    expect(project.contractValue).toBe(4000000);
+    expect(project.tokenReceived).toBe(400000);
+    expect(project.milestones.length).toBe(6);
+    expect(project.milestones[0].status).toBe('in_progress');
+    expect(project.payments.length).toBe(4);
+    expect(project.payments[0].status).toBe('received');
+    expect(project.payments[0].referenceNo).toContain('EUS-REC-');
+    expect(project.siteUpdates.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('5. Master BOQ V2 & Technical Specification Matrix', () => {
+  const { DEFAULT_BOQ_RATES, TECHNICAL_SPECIFICATIONS, BOQ_ROOMS } = require('@/data/defaultBoqRates');
+
+  test('contains all 63 standardized master items across 7 distinct room zones', () => {
+    expect(DEFAULT_BOQ_RATES.length).toBe(63);
+    expect(BOQ_ROOMS.length).toBe(7);
+
+    const roomNames = DEFAULT_BOQ_RATES.map((i: any) => i.room);
+    expect(roomNames).toContain('Entrance/Foyer');
+    expect(roomNames).toContain('Living Room');
+    expect(roomNames).toContain('Kitchen');
+    expect(roomNames).toContain('Master Bedroom');
+    expect(roomNames).toContain('Kids Bedroom');
+    expect(roomNames).toContain('Guest Bedroom');
+    expect(roomNames).toContain('Common Area');
+  });
+
+  test('validates key pricing benchmarks and technical specification codes', () => {
+    const shoeRack = DEFAULT_BOQ_RATES.find((i: any) => i.itemCode === 'ENT-SR-01');
+    expect(shoeRack).toBeDefined();
+    expect(shoeRack.standardRate).toBe(1250);
+    expect(shoeRack.unit).toBe('SQFT');
+    expect(shoeRack.specCode).toBe('SP-CARP-01');
+
+    const kitchenBase = DEFAULT_BOQ_RATES.find((i: any) => i.itemCode === 'KIT-BASE-01');
+    expect(kitchenBase).toBeDefined();
+    expect(kitchenBase.standardRate).toBe(1400);
+    expect(kitchenBase.specCode).toBe('SP-KIT-04');
+
+    const masterWardrobe = DEFAULT_BOQ_RATES.find((i: any) => i.itemCode === 'MBR-WD-01');
+    expect(masterWardrobe).toBeDefined();
+    expect(masterWardrobe.standardRate).toBe(1650);
+    expect(masterWardrobe.specCode).toBe('SP-WD-01');
+
+    const quartzCounter = DEFAULT_BOQ_RATES.find((i: any) => i.itemCode === 'KIT-QUA-01');
+    expect(quartzCounter).toBeDefined();
+    expect(quartzCounter.standardRate).toBe(1000);
+    expect(quartzCounter.specCode).toBe('SP-ST-01');
+  });
+
+  test('validates technical specification standards and approved brand makes', () => {
+    const carp01 = TECHNICAL_SPECIFICATIONS['SP-CARP-01'];
+    expect(carp01).toBeDefined();
+    expect(carp01.gradeStandard).toContain('BWP');
+    expect(carp01.suggestedBrands).toContain('Century');
+    expect(carp01.hardwareFittings).toContain('Soft-close');
+
+    const kit04 = TECHNICAL_SPECIFICATIONS['SP-KIT-04'];
+    expect(kit04).toBeDefined();
+    expect(kit04.gradeStandard).toContain('IS:710');
+    expect(kit04.executionNotes).toContain('moisture protection');
+  });
+
+  test('validates 1BHK, 2BHK, and 3BHK end-to-end interior templates with Basic, Premium, and Luxury price lists', async () => {
+    const {
+      TEMPLATE_1BHK,
+      TEMPLATE_2BHK,
+      TEMPLATE_3BHK,
+      buildBoqRowsFromTemplate,
+      updateRowsTier,
+    } = await import('@/data/boqTemplates');
+
+    // 1. Template deliverables exist and cover end-to-end scope
+    expect(TEMPLATE_1BHK.items.length).toBeGreaterThanOrEqual(15);
+    expect(TEMPLATE_2BHK.items.length).toBeGreaterThanOrEqual(20);
+    expect(TEMPLATE_3BHK.items.length).toBeGreaterThanOrEqual(24);
+
+    // 2. Validate price tier progression (Basic < Premium < Luxury) on key millwork
+    for (const tpl of [TEMPLATE_1BHK, TEMPLATE_2BHK, TEMPLATE_3BHK]) {
+      for (const item of tpl.items) {
+        expect(item.rateBasic).toBeGreaterThan(0);
+        expect(item.ratePremium).toBeGreaterThanOrEqual(item.rateBasic);
+        expect(item.rateLuxury).toBeGreaterThan(item.ratePremium);
+        expect(item.length).toBeGreaterThan(0);
+        expect(item.width).toBeGreaterThan(0);
+      }
+    }
+
+    // 3. Test building BOQ rows for 2 BHK in Premium tier
+    const rows2BhkPremium = buildBoqRowsFromTemplate(TEMPLATE_2BHK, 'premium');
+    expect(rows2BhkPremium.length).toBe(TEMPLATE_2BHK.items.length);
+    const totalPremium = rows2BhkPremium.reduce((sum, r) => sum + r.quantity * r.unitRate, 0);
+
+    // 4. Test building BOQ rows for 2 BHK in Basic and Luxury tiers
+    const rows2BhkBasic = buildBoqRowsFromTemplate(TEMPLATE_2BHK, 'basic');
+    const totalBasic = rows2BhkBasic.reduce((sum, r) => sum + r.quantity * r.unitRate, 0);
+
+    const rows2BhkLuxury = buildBoqRowsFromTemplate(TEMPLATE_2BHK, 'luxury');
+    const totalLuxury = rows2BhkLuxury.reduce((sum, r) => sum + r.quantity * r.unitRate, 0);
+
+    expect(totalBasic).toBeLessThan(totalPremium);
+    expect(totalPremium).toBeLessThan(totalLuxury);
+
+    // 5. Test switching tier dynamically updates all items
+    const switchedToLuxury = updateRowsTier(rows2BhkBasic, 'luxury', TEMPLATE_2BHK);
+    const switchedTotal = switchedToLuxury.reduce((sum, r) => sum + r.quantity * r.unitRate, 0);
+    expect(switchedTotal).toBe(totalLuxury);
+  });
+});
+

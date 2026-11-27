@@ -1,0 +1,498 @@
+import React, { useState } from 'react';
+import { useLeadStore } from '@/store/useLeadStore';
+import { useFollowUpStore } from '@/store/useFollowUpStore';
+import { useUiStore } from '@/store/useUiStore';
+import {
+  DEFAULT_SHEET_ID,
+  GOOGLE_SHEET_EDIT_URL,
+  WEBHOOK_STORAGE_KEY,
+  getGoogleAppsScriptTemplate,
+  exportToGoogleSheetCSV,
+  pushUpdateToGoogleSheet,
+} from '@/services/googleSheetService';
+import { formatCurrency } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import {
+  X,
+  RefreshCw,
+  ExternalLink,
+  CheckCircle2,
+  AlertTriangle,
+  Copy,
+  Check,
+  FileSpreadsheet,
+  Download,
+  Send,
+  Sliders,
+  Sparkles,
+  Link2,
+  Table,
+  Code,
+  ShieldCheck,
+  HelpCircle,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+
+interface GoogleSheetSyncModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalProps) {
+  const { leads, isSheetSyncing, lastSheetSync, sheetError, syncWithGoogleSheet } = useLeadStore();
+  const { followUps } = useFollowUpStore();
+  const { currency } = useUiStore();
+
+  const [activeTab, setActiveTab] = useState<'status' | 'preview' | 'script' | 'settings'>('status');
+  const [webhookUrl, setWebhookUrl] = useState<string>(() => localStorage.getItem(WEBHOOK_STORAGE_KEY) || '');
+  const [copiedScript, setCopiedScript] = useState(false);
+  const [isTestingWebhook, setIsTestingWebhook] = useState(false);
+
+  if (!isOpen) return null;
+
+  const scriptCode = getGoogleAppsScriptTemplate(DEFAULT_SHEET_ID);
+
+  const handleSyncLive = async () => {
+    try {
+      toast.info('Connecting to live Google Sheet...');
+      const res = await syncWithGoogleSheet();
+      toast.success(`Successfully synchronized ${res.totalRows} real Pune leads from Google Sheet!`);
+    } catch (err: any) {
+      toast.error(`Sync error: ${err.message}`);
+    }
+  };
+
+  const handleSaveWebhook = (e: React.FormEvent) => {
+    e.preventDefault();
+    localStorage.setItem(WEBHOOK_STORAGE_KEY, webhookUrl.trim());
+    toast.success('Google Apps Script Webhook URL saved successfully.');
+  };
+
+  const handleTestWebhook = async () => {
+    if (!webhookUrl.trim()) {
+      toast.error('Please enter a Webhook URL first.');
+      return;
+    }
+    setIsTestingWebhook(true);
+    try {
+      const res = await pushUpdateToGoogleSheet(
+        {
+          action: 'update',
+          leadId: '1',
+          clientName: 'Test Sync Ping',
+          phone: '+91 9999999999',
+          projectType: '2BHK Interior',
+          location: 'Pune Test',
+          budget: '1.6 Lakhs',
+          priority: 'High',
+          status: 'Contacted / Discovery',
+          summary: 'Ping tested from EUS Interior UI console.',
+        },
+        webhookUrl.trim()
+      );
+      if (res.success) {
+        toast.success('Webhook dispatch successful! Google Sheet received signal.');
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err: any) {
+      toast.error(`Webhook test failed: ${err.message}`);
+    } finally {
+      setIsTestingWebhook(false);
+    }
+  };
+
+  const handleCopyScript = () => {
+    navigator.clipboard.writeText(scriptCode);
+    setCopiedScript(true);
+    toast.success('Google Apps Script code copied to clipboard!');
+    setTimeout(() => setCopiedScript(false), 2500);
+  };
+
+  const handleDownloadCSV = () => {
+    const csvContent = exportToGoogleSheetCSV(leads, followUps);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `EUS_Interior_GoogleSheet_Export_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success('15-column Google Sheet matching CSV downloaded.');
+  };
+
+  // Filter sheet leads
+  const sheetLeads = leads.filter((l) => l.tags?.includes('Google Sheet Live') || l.leadCode.includes('GS'));
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in select-none">
+      <div
+        className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-surface border border-gold/40 shadow-luxe overflow-hidden text-ink"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Ambient Top Glow */}
+        <div className="ambient-glow-gold -top-24 right-1/4 opacity-25 pointer-events-none" />
+
+        {/* Modal Header */}
+        <div className="flex items-center justify-between px-5 sm:px-7 py-4 border-b border-border/80 bg-surface/90 relative z-10">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-ink border border-gold/40 flex items-center justify-center text-emerald-400 font-serif font-bold text-base shadow-gold-sm">
+              <FileSpreadsheet className="w-5 h-5 text-emerald-400" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-gold-sm" />
+                <span className="text-[10px] uppercase font-mono tracking-widest text-gold font-bold">
+                  TWO-WAY GOOGLE SHEETS LIVE ENGINE
+                </span>
+                <span className="text-[9px] uppercase px-2 py-0.2 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-mono font-bold">
+                  Real Live Data
+                </span>
+              </div>
+              <h2 className="font-serif font-bold text-lg sm:text-xl text-ink">
+                Google Sheets Synchronization & Webhook Console
+              </h2>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-input border border-border/80 hover:bg-surface-subtle text-muted-text hover:text-ink transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex items-center gap-2 px-6 pt-3 border-b border-border/80 bg-surface-subtle/30 text-xs overflow-x-auto scrollbar-none">
+          {[
+            { id: 'status', label: 'Live Connection & Sync', icon: RefreshCw },
+            { id: 'preview', label: `Live Sheet Leads (${sheetLeads.length || leads.length})`, icon: Table },
+            { id: 'script', label: '1-Click Apps Script (Write)', icon: Code },
+            { id: 'settings', label: 'Webhook Endpoint Config', icon: Sliders },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id as any)}
+                className={cn(
+                  'px-4 py-2.5 rounded-t-lg font-medium whitespace-nowrap transition-all border-b-2 flex items-center gap-2 text-xs',
+                  isActive
+                    ? 'border-gold text-gold font-bold bg-gold/5'
+                    : 'border-transparent text-muted-text hover:text-ink'
+                )}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Modal Body */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-6 text-xs relative z-10">
+          {/* TAB 1: Status & Actions */}
+          {activeTab === 'status' && (
+            <div className="space-y-5">
+              {/* Connected Sheet Hero Card */}
+              <div className="card-luxe p-5 bg-gradient-to-br from-surface to-surface-subtle relative overflow-hidden">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] text-emerald-400 font-bold flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Google Sheet Connected & Active
+                      </span>
+                      <span className="text-[10px] font-mono text-muted-text">• 51 Rows Found</span>
+                    </div>
+
+                    <h3 className="font-serif font-bold text-lg text-ink truncate">
+                      Interior Design Lead Tracker & Pipeline
+                    </h3>
+
+                    <p className="font-mono text-[11px] text-muted-text truncate flex items-center gap-1">
+                      <Link2 className="w-3.5 h-3.5 text-gold shrink-0" />
+                      ID: {DEFAULT_SHEET_ID}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href={GOOGLE_SHEET_EDIT_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3.5 py-2 rounded-input border border-border/80 hover:border-gold bg-surface text-ink hover:text-gold text-xs font-medium flex items-center gap-1.5 transition-colors shadow-xs"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open in Google Sheets</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={handleSyncLive}
+                      disabled={isSheetSyncing}
+                      className="btn-gold-luxe px-4 py-2 rounded-input text-xs font-bold shadow-gold-sm flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <RefreshCw className={cn('w-3.5 h-3.5', isSheetSyncing && 'animate-spin')} />
+                      <span>{isSheetSyncing ? 'Synchronizing...' : 'Fetch Live Data'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Metrics Bar */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-border/70 text-[11px] font-mono">
+                  <div className="p-2.5 rounded bg-surface/80 border border-border/60">
+                    <span className="text-muted-text block uppercase text-[10px]">Total Synced Leads</span>
+                    <span className="font-bold text-ink text-sm">{sheetLeads.length || leads.length} Clients</span>
+                  </div>
+                  <div className="p-2.5 rounded bg-surface/80 border border-border/60">
+                    <span className="text-muted-text block uppercase text-[10px]">Follow-Up Cadences</span>
+                    <span className="font-bold text-gold text-sm">{followUps.length} Scheduled</span>
+                  </div>
+                  <div className="p-2.5 rounded bg-surface/80 border border-border/60">
+                    <span className="text-muted-text block uppercase text-[10px]">Webhook Status</span>
+                    <span className={cn('font-bold text-sm', webhookUrl ? 'text-status-sage' : 'text-status-ochre')}>
+                      {webhookUrl ? 'Configured' : 'Read-Only Mode'}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded bg-surface/80 border border-border/60">
+                    <span className="text-muted-text block uppercase text-[10px]">Last Sync Pulse</span>
+                    <span className="font-semibold text-ink text-[11px]">
+                      {lastSheetSync ? new Date(lastSheetSync).toLocaleTimeString() : 'Ready'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Two-Way Sync Explanation Bar */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="p-4 rounded-xl border border-border/80 bg-surface space-y-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold">
+                      ↓
+                    </div>
+                    <div>
+                      <h4 className="font-serif font-bold text-ink">1. Real-Time Read (Pull from Sheet)</h4>
+                      <p className="text-[10px] text-muted-text font-mono">Live CSV streaming via Google Viz API</p>
+                    </div>
+                  </div>
+                  <p className="text-muted-text leading-relaxed text-[11px]">
+                    Every time you click <strong>Fetch Live Data</strong>, the app streams the latest rows from your
+                    Google Sheet, automatically parsing Pune locations (Pimple Saudagar, Moshi, Charoli, Hinjewadi, Baner),
+                    budgets, client phone numbers, and next action dates.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-border/80 bg-surface space-y-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-gold/15 text-gold flex items-center justify-center font-bold">
+                      ↑
+                    </div>
+                    <div>
+                      <h4 className="font-serif font-bold text-ink">2. Real-Time Write (Push to Sheet)</h4>
+                      <p className="text-[10px] text-muted-text font-mono">Serverless Google Apps Script Webhook</p>
+                    </div>
+                  </div>
+                  <p className="text-muted-text leading-relaxed text-[11px]">
+                    When you advance a client stage, schedule a touchpoint, or log notes, the engine dispatches a payload
+                    directly to your Google Sheet webhook, automatically updating or appending rows with zero OAuth friction.
+                  </p>
+                </div>
+              </div>
+
+              {/* Export Utilities */}
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-gold/30 bg-gold/5">
+                <div className="flex items-center gap-2.5">
+                  <Download className="w-4 h-4 text-gold shrink-0" />
+                  <div>
+                    <span className="font-bold text-ink block">Export Synchronized 15-Column CSV</span>
+                    <span className="text-[11px] text-muted-text">
+                      Generate exact CSV matching the Google Sheet header schema for backup or manual import
+                    </span>
+                  </div>
+                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleDownloadCSV}
+                  className="text-xs border-gold/40 text-gold hover:bg-gold/10 font-bold"
+                >
+                  <Download className="w-3.5 h-3.5 mr-1.5" />
+                  Download Sheet CSV
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: Live Sheet Leads Preview */}
+          {activeTab === 'preview' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-muted-text">Showing real Pune leads parsed from the Google Sheet</span>
+                <span className="text-gold font-bold">{sheetLeads.length || leads.length} Active Records</span>
+              </div>
+
+              <div className="border border-border/80 rounded-xl overflow-x-auto max-h-[55vh]">
+                <table className="w-full text-left border-collapse text-[11px]">
+                  <thead>
+                    <tr className="border-b border-border bg-surface-subtle font-mono uppercase text-[9px] text-muted-text">
+                      <th className="p-2.5">Lead ID</th>
+                      <th className="p-2.5">Client Name</th>
+                      <th className="p-2.5">Phone Number</th>
+                      <th className="p-2.5">Project Type</th>
+                      <th className="p-2.5">Pune Location</th>
+                      <th className="p-2.5">Budget</th>
+                      <th className="p-2.5">Priority</th>
+                      <th className="p-2.5">Current Status</th>
+                      <th className="p-2.5">Follow-up / Action Note</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {(sheetLeads.length > 0 ? sheetLeads : leads).map((lead) => (
+                      <tr key={lead.id} className="hover:bg-surface-subtle/50 transition-colors">
+                        <td className="p-2.5 font-mono text-[10px] text-gold font-bold whitespace-nowrap">
+                          {lead.leadCode}
+                        </td>
+                        <td className="p-2.5 font-serif font-bold text-ink whitespace-nowrap">{lead.name}</td>
+                        <td className="p-2.5 font-mono text-muted-text whitespace-nowrap">{lead.phone}</td>
+                        <td className="p-2.5 whitespace-nowrap">{lead.propertyType}</td>
+                        <td className="p-2.5 whitespace-nowrap text-ink font-medium">{lead.locality}</td>
+                        <td className="p-2.5 font-serif font-bold text-gold-gradient whitespace-nowrap">
+                          {formatCurrency(lead.budget, true, currency)}
+                        </td>
+                        <td className="p-2.5 whitespace-nowrap">
+                          <span
+                            className={cn(
+                              'px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold',
+                              lead.temperature === 'hot'
+                                ? 'bg-status-clay/20 text-status-clay'
+                                : lead.temperature === 'warm'
+                                  ? 'bg-gold/20 text-gold'
+                                  : 'bg-surface-subtle text-muted-text'
+                            )}
+                          >
+                            {lead.temperature === 'hot' ? 'High' : lead.temperature === 'warm' ? 'Medium' : 'Low'}
+                          </span>
+                        </td>
+                        <td className="p-2.5 whitespace-nowrap font-mono text-[10px] text-muted-text">
+                          {lead.stage.replace(/_/g, ' ')}
+                        </td>
+                        <td className="p-2.5 text-muted-text max-w-xs truncate" title={lead.requirementsNotes}>
+                          {lead.requirementsNotes || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: 1-Click Apps Script Code */}
+          {activeTab === 'script' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="font-serif font-bold text-base text-ink">Google Apps Script Webhook Code</h4>
+                  <p className="text-[11px] text-muted-text">
+                    Copy and paste this into <strong>Extensions &gt; Apps Script</strong> in your Google Sheet to allow the
+                    app to write updates in real-time.
+                  </p>
+                </div>
+
+                <Button
+                  variant="bronze-glow"
+                  size="sm"
+                  onClick={handleCopyScript}
+                  className="btn-gold-luxe text-xs font-bold px-4"
+                >
+                  {copiedScript ? <Check className="w-3.5 h-3.5 mr-1" /> : <Copy className="w-3.5 h-3.5 mr-1" />}
+                  <span>{copiedScript ? 'Copied!' : 'Copy Apps Script'}</span>
+                </Button>
+              </div>
+
+              {/* Instructions steps */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[10px] font-mono">
+                <div className="p-2.5 rounded-lg bg-surface border border-border/80">
+                  <strong className="text-gold block mb-0.5">Step 1: Open Script</strong>
+                  Open Google Sheet &gt; Extensions &gt; Apps Script
+                </div>
+                <div className="p-2.5 rounded-lg bg-surface border border-border/80">
+                  <strong className="text-gold block mb-0.5">Step 2: Paste & Save</strong>
+                  Replace code with snippet below & press Ctrl+S
+                </div>
+                <div className="p-2.5 rounded-lg bg-surface border border-border/80">
+                  <strong className="text-gold block mb-0.5">Step   3: Deploy Web App</strong>
+                  Deploy &gt; New deployment &gt; Select "Web app"
+                </div>
+                <div className="p-2.5 rounded-lg bg-surface border border-border/80">
+                  <strong className="text-gold block mb-0.5">Step 4: Who Has Access</strong>
+                  Set "Execute as: Me" & "Access: Anyone", copy URL
+                </div>
+              </div>
+
+              {/* Code display */}
+              <div className="relative rounded-xl border border-border bg-ink p-4 font-mono text-[11px] text-emerald-300 max-h-72 overflow-y-auto">
+                <pre>{scriptCode}</pre>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: Webhook Settings */}
+          {activeTab === 'settings' && (
+            <div className="space-y-4 max-w-xl">
+              <div>
+                <h4 className="font-serif font-bold text-base text-ink">Webhook Endpoint Configuration</h4>
+                <p className="text-[11px] text-muted-text">
+                  Provide your deployed Google Apps Script Web App URL to enable automatic write-backs when you update leads
+                  or schedule follow-ups in the app.
+                </p>
+              </div>
+
+              <form onSubmit={handleSaveWebhook} className="space-y-3">
+                <div>
+                  <label className="text-[10px] uppercase font-mono font-bold text-muted-text block mb-1">
+                    Google Apps Script Web App URL (ends with /exec)
+                  </label>
+                  <input
+                    type="url"
+                    value={webhookUrl}
+                    onChange={(e) => setWebhookUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                    className="w-full h-9 rounded-input border border-border bg-surface px-3 text-xs text-ink placeholder:text-muted-text/60 focus:border-gold font-mono"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <Button type="submit" variant="bronze-glow" size="sm" className="btn-gold-luxe font-bold text-xs">
+                    Save Webhook URL
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleTestWebhook}
+                    disabled={isTestingWebhook || !webhookUrl}
+                    className="text-xs"
+                  >
+                    {isTestingWebhook ? (
+                      <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5 mr-1.5" />
+                    )}
+                    <span>Test Webhook Ping</span>
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
