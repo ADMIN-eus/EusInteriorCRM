@@ -23,6 +23,7 @@ import {
   FileSpreadsheet,
   RefreshCw,
   ExternalLink,
+  Clock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -30,7 +31,15 @@ import { DEFAULT_SHEET_ID, GOOGLE_SHEET_EDIT_URL } from '@/services/googleSheetS
 import { SupabaseConfigCard } from '@/components/database/SupabaseConfigCard';
 
 export function Settings() {
-  const { theme, setTheme, currency, setCurrency, setGoogleSheetModalOpen } = useUiStore();
+  const {
+    theme,
+    setTheme,
+    currency,
+    setCurrency,
+    setGoogleSheetModalOpen,
+    idleTimeoutMinutes,
+    setIdleTimeoutMinutes,
+  } = useUiStore();
   const { resetUsers } = useAuthStore();
   const { resetData: resetLeads, syncWithGoogleSheet } = useLeadStore();
   const { resetData: resetFollowUps } = useFollowUpStore();
@@ -153,6 +162,47 @@ export function Settings() {
                     )}
                   >
                     <span className="text-xs font-bold">{curr.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-border/60">
+            <div className="flex items-center gap-2 mb-1.5">
+              <Clock className="w-3.5 h-3.5 text-gold" />
+              <span className="text-[11px] uppercase font-mono tracking-wider text-muted-text font-semibold">
+                Inactivity Auto-Logout Timeout
+              </span>
+            </div>
+            <p className="text-xs text-muted-text mb-2.5">
+              Automatically ends session and redirects to the login screen when no user action is detected.
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-lg">
+              {[
+                { min: 5, label: '5 Minutes' },
+                { min: 10, label: '10 Minutes' },
+                { min: 15, label: '15 Minutes (Default)' },
+                { min: 30, label: '30 Minutes' },
+              ].map((opt) => {
+                const isSelected = idleTimeoutMinutes === opt.min;
+
+                return (
+                  <button
+                    key={opt.min}
+                    type="button"
+                    onClick={() => {
+                      setIdleTimeoutMinutes(opt.min);
+                      toast.success(`Inactivity auto-logout timeout set to ${opt.min} minutes`);
+                    }}
+                    className={cn(
+                      'p-2.5 rounded-card border text-center transition-all font-mono text-xs',
+                      isSelected
+                        ? 'bg-ink text-gold border-gold font-bold shadow-gold-sm ring-1 ring-gold'
+                        : 'border-border bg-surface text-muted-text hover:text-ink hover:border-border/80'
+                    )}
+                  >
+                    {opt.label}
                   </button>
                 );
               })}

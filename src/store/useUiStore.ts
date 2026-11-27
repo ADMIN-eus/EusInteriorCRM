@@ -27,11 +27,15 @@ interface UiState {
   setExecutiveBriefingOpen: (open: boolean) => void;
   googleSheetModalOpen: boolean;
   setGoogleSheetModalOpen: (open: boolean) => void;
+  idleTimeoutMinutes: number;
+  setIdleTimeoutMinutes: (minutes: number) => void;
 }
 
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
+      idleTimeoutMinutes: 15,
+      setIdleTimeoutMinutes: (idleTimeoutMinutes) => set({ idleTimeoutMinutes }),
       theme: 'dark', // Default to $100B Obsidian Gold luxury mode
       setTheme: (theme) => {
         set({ theme });

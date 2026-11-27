@@ -14,8 +14,12 @@ import { useUiStore } from '@/store/useUiStore';
 import { useLeadStore } from '@/store/useLeadStore';
 import { logger } from '@/lib/logger';
 import { Toaster } from 'sonner';
+import { useIdleTimeout } from '@/hooks/useIdleTimeout';
 
 export function AppLayout() {
+  // Automatically logs out user to /login if inactive
+  useIdleTimeout();
+
   const { googleSheetModalOpen, setGoogleSheetModalOpen } = useUiStore();
   const { syncWithGoogleSheet, lastSheetSync } = useLeadStore();
 
