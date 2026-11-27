@@ -84,16 +84,16 @@ export const useQuotationStore = create<QuotationState>()(
         return get().quotations.filter((q) => q.discountApprovalStatus === 'pending');
       },
 
-      resetData: () => set({ quotations: SEED_QUOTATIONS }),
+      resetData: () => set({ quotations: [] }),
     }),
     {
       name: 'eus_quotation_storage',
-      version: 3,
+      version: 4,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 3 || !persistedState.quotations || persistedState.quotations.some((q: any) => q.leadId?.startsWith('lead-'))) {
+        if (!persistedState || version < 4) {
           return {
             ...persistedState,
-            quotations: SEED_QUOTATIONS,
+            quotations: [],
           };
         }
         // Ensure all line items in existing quotations have length, width, and quantity

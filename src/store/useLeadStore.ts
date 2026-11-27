@@ -29,47 +29,7 @@ const initialFilters: LeadFilters = {
   savedView: 'all',
 };
 
-const initialActivities: Activity[] = [
-  {
-    id: 'act-real-1',
-    leadId: 'gs-lead-1',
-    type: 'note',
-    userId: 'user-4',
-    userName: 'Anubhav',
-    timestamp: '2026-10-19T10:30:00Z',
-    remark: 'Client Akshay: Under-construction site in Pimple Saudagar. Planned site visit after Diwali for wall moulding scope.',
-  },
-  {
-    id: 'act-real-2',
-    leadId: 'gs-lead-4',
-    type: 'site_visit',
-    userId: 'user-3',
-    userName: 'Satyam Raj',
-    timestamp: '2026-10-19T14:15:00Z',
-    outcome: 'Site Visit Fixed for 31st Oct',
-    remark: 'Manoj savale: Travelling currently, site visit scheduled for 31st in Hinjawadi Phase 3 (Budget ~₹8 Lakhs).',
-  },
-  {
-    id: 'act-real-3',
-    leadId: 'gs-lead-5',
-    type: 'quotation',
-    userId: 'user-1',
-    userName: 'Rahul Upadhyay',
-    timestamp: '2026-10-20T11:00:00Z',
-    outcome: 'BOQ Sent',
-    remark: 'Sent detailed 2BHK BOQ estimation of ₹6,00,000 to Satyawan Bhosle. Client will review and visit office.',
-  },
-  {
-    id: 'act-real-4',
-    leadId: 'gs-lead-50',
-    type: 'stage_change',
-    userId: 'user-4',
-    userName: 'Anubhav',
-    timestamp: '2026-10-25T16:00:00Z',
-    outcome: 'High Value Commercial Discovery',
-    remark: 'Commercial / Office Space 7000 sq ft at Chaphekar Chowk Chinchwad. ₹50 Lakhs budget. Meeting post-Diwali.',
-  },
-];
+const initialActivities: Activity[] = [];
 
 interface LeadState {
   leads: Lead[];
@@ -86,6 +46,8 @@ interface LeadState {
   addLead: (lead: Omit<Lead, 'id' | 'leadCode' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'phase'>) => Lead;
   updateLead: (id: string, updates: Partial<Lead>, actorName?: string) => void;
   deleteLead: (id: string) => void;
+  deleteLeads: (ids: string[]) => void;
+  clearAllLeads: () => void;
   changeLeadStage: (
     id: string,
     newStage: StageId,
@@ -218,6 +180,24 @@ export const useLeadStore = create<LeadState>()(
           leads: state.leads.filter((l) => l.id !== id),
         }));
         deleteLeadFromSupabase(id).catch(() => {});
+      },
+
+      deleteLeads: (ids: string[]) => {
+        const idSet = new Set(ids);
+        set((state) => ({
+          leads: state.leads.filter((l) => !idSet.has(l.id)),
+        }));
+        ids.forEach((id) => deleteLeadFromSupabase(id).catch(() => {}));
+      },
+
+      clearAllLeads: () => {
+        const currentLeads = get().leads;
+        set({
+          leads: [],
+          activities: [],
+          sheetLeadsCount: 0,
+        });
+        currentLeads.forEach((l) => deleteLeadFromSupabase(l.id).catch(() => {}));
       },
 
       changeLeadStage: (id, newStage, actor, stageData) => {
@@ -356,8 +336,8 @@ export const useLeadStore = create<LeadState>()(
 
       resetData: () => {
         set({
-          leads: SEED_LEADS,
-          activities: initialActivities,
+          leads: [],
+          activities: [],
           filters: initialFilters,
           isSheetSyncing: false,
           lastSheetSync: null,
@@ -368,13 +348,13 @@ export const useLeadStore = create<LeadState>()(
     }),
     {
       name: 'eus_lead_storage',
-      version: 2,
+      version: 3,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 2 || !persistedState.leads || persistedState.leads.some((l: any) => l.id?.startsWith('lead-'))) {
+        if (!persistedState || version < 3) {
           return {
             ...persistedState,
-            leads: SEED_LEADS,
-            activities: initialActivities,
+            leads: [],
+            activities: [],
           };
         }
         return persistedState;

@@ -46,16 +46,16 @@ export const useNotificationStore = create<NotificationState>()(
         return get().notifications.filter((n) => !n.read).length;
       },
 
-      resetData: () => set({ notifications: SEED_NOTIFICATIONS }),
+      resetData: () => set({ notifications: [] }),
     }),
     {
       name: 'eus_notification_storage',
-      version: 2,
+      version: 3,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 2 || !persistedState.notifications || persistedState.notifications.some((n: any) => n.leadId?.startsWith('lead-'))) {
+        if (!persistedState || version < 3) {
           return {
             ...persistedState,
-            notifications: SEED_NOTIFICATIONS,
+            notifications: [],
           };
         }
         return persistedState;

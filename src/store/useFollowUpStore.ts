@@ -131,19 +131,16 @@ export const useFollowUpStore = create<FollowUpState>()(
         });
       },
 
-      resetData: () => set({ followUps: SEED_FOLLOWUPS }),
+      resetData: () => set({ followUps: [] }),
     }),
     {
       name: 'eus_followup_storage',
-      version: 3,
+      version: 4,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 3) {
-          // v3: adds tracking fields. Keep any completed follow-ups with data, reset rest.
-          const existing = persistedState?.followUps || [];
-          const completed = existing.filter((f: any) => f.status === 'done' && f.outcomeSummary);
+        if (!persistedState || version < 4) {
           return {
             ...persistedState,
-            followUps: [...completed, ...SEED_FOLLOWUPS],
+            followUps: [],
           };
         }
         return persistedState;

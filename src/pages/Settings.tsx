@@ -57,13 +57,13 @@ export function Settings() {
   const [ownerLimit, setOwnerLimit] = useState(25);
 
   const handleResetDemoData = () => {
-    if (confirm('Are you sure you want to restore all 40 leads, follow-ups, and quotes to the fresh demo state?')) {
+    if (confirm('Are you sure you want to clear all leads, follow-ups, and quotes?')) {
       resetLeads();
       resetFollowUps();
       resetQuotations();
       resetProjects();
       resetUsers();
-      toast.success('All demo data restored to original seed state.');
+      toast.success('All leads and demo data cleared successfully.');
     }
   };
 
