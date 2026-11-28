@@ -22,14 +22,22 @@ export const stageIdEnum = z.enum([
 export const leadTemperatureEnum = z.enum(['hot', 'warm', 'cold']);
 
 export const leadSourceEnum = z.enum([
+  'Meta Ads',
+  'Google Ads',
+  'Reference',
+  'Personal reference',
+  'BuyOut/Third-Party',
   'Google',
   'Instagram',
+  'Facebook Ads',
   'Referral',
   'Architect Partner',
   'Walk-in',
   'Website',
   'Direct Call',
   'Housing Portal',
+  'Excel / Import',
+  'Google Sheets',
   'Other',
 ]);
 

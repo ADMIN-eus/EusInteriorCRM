@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { useLeadStore } from '@/store/useLeadStore';
 import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { usePermission } from '@/hooks/usePermission';
 import { Lead, PropertyType, StageId, LeadTemperature } from '@/types';
 import { formatCurrency } from '@/lib/utils';
 import {
@@ -39,13 +40,14 @@ export function CsvImportModal({ isOpen, onClose }: CsvImportModalProps) {
   const { leads, addLead } = useLeadStore();
   const { addFollowUp } = useFollowUpStore();
   const { currentUser } = useAuthStore();
+  const { canImportData } = usePermission();
 
   const [fileName, setFileName] = useState<string>('');
   const [parsedRows, setParsedRows] = useState<ParsedExcelLeadRow[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
-  if (!isOpen) return null;
+  if (!isOpen || !canImportData) return null;
 
   // Existing phone number lookup for instant duplicate matching
   const existingPhones = new Set(

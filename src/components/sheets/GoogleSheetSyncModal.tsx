@@ -11,6 +11,7 @@ import {
   pushUpdateToGoogleSheet,
 } from '@/services/googleSheetService';
 import { exportLeadsToExcel } from '@/services/excelService';
+import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -44,6 +45,7 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
   const { leads, isSheetSyncing, lastSheetSync, sheetError, syncWithGoogleSheet } = useLeadStore();
   const { followUps } = useFollowUpStore();
   const { currency } = useUiStore();
+  const { canExportData } = usePermission();
 
   const [activeTab, setActiveTab] = useState<'status' | 'preview' | 'script' | 'settings'>('status');
   const [webhookUrl, setWebhookUrl] = useState<string>(() => localStorage.getItem(WEBHOOK_STORAGE_KEY) || '');
@@ -310,38 +312,40 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
               </div>
 
               {/* Export Utilities */}
-              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-gold/30 bg-gold/5">
-                <div className="flex items-center gap-2.5">
-                  <Download className="w-4 h-4 text-gold shrink-0" />
-                  <div>
-                    <span className="font-bold text-ink block">Export Synchronized 16-Column Excel & CSV</span>
-                    <span className="text-[11px] text-muted-text">
-                      Generates exact Excel or CSV matching all 16 headers: Lead ID, Possession, Location, Next Action Date & Summary.
-                    </span>
+              {canExportData && (
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-gold/30 bg-gold/5">
+                  <div className="flex items-center gap-2.5">
+                    <Download className="w-4 h-4 text-gold shrink-0" />
+                    <div>
+                      <span className="font-bold text-ink block">Export Synchronized 16-Column Excel & CSV</span>
+                      <span className="text-[11px] text-muted-text">
+                        Generates exact Excel or CSV matching all 16 headers: Lead ID, Possession, Location, Next Action Date & Summary.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDownloadExcel}
+                      className="text-xs border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
+                      Download Excel (.xlsx)
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDownloadCSV}
+                      className="text-xs border-gold/40 text-gold hover:bg-gold/10 font-bold"
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1.5" />
+                      Download CSV
+                    </Button>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleDownloadExcel}
-                    className="text-xs border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
-                    Download Excel (.xlsx)
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleDownloadCSV}
-                    className="text-xs border-gold/40 text-gold hover:bg-gold/10 font-bold"
-                  >
-                    <Download className="w-3.5 h-3.5 mr-1.5" />
-                    Download CSV
-                  </Button>
-                </div>
-              </div>
+              )}
             </div>
           )}
 

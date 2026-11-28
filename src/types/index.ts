@@ -11,6 +11,7 @@ export interface UserPermissions {
   canManageTeam: boolean;
   canConfigureSheets: boolean;
   canExportData: boolean;
+  canImportData?: boolean;
   canViewFinancials: boolean;
   canAccessDashboard?: boolean;
   canAccessProjects?: boolean;
@@ -37,6 +38,8 @@ export interface User {
   joinedAt?: string;
   password?: string;
   requireOtp?: boolean;
+  currentSessionId?: string;
+  lastLoginAt?: string;
 }
 
 export type PipelinePhase = 'enquiry' | 'design' | 'sales' | 'delivery';
@@ -79,6 +82,11 @@ export interface StageConfig {
 export type LeadTemperature = 'hot' | 'warm' | 'cold';
 
 export type LeadSource =
+  | 'Meta Ads'
+  | 'Google Ads'
+  | 'Reference'
+  | 'Personal reference'
+  | 'BuyOut/Third-Party'
   | 'Instagram'
   | 'Facebook Ads'
   | 'Google'

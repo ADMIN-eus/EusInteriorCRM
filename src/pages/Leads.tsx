@@ -209,7 +209,14 @@ export function Leads() {
     setGoogleSheetModalOpen,
     currency,
   } = useUiStore();
-  const { isOwner, isManager } = usePermission();
+  const {
+    isOwner,
+    isManager,
+    canDeleteLead,
+    canExportData,
+    canImportData,
+    isSalesExecutive,
+  } = usePermission();
   const navigate = useNavigate();
 
   // Selected leads for bulk actions
@@ -298,40 +305,56 @@ export function Leads() {
 
   // Excel (.xlsx) export with all 16 columns
   const handleExportExcel = useCallback(() => {
+    if (!canExportData) {
+      toast.error('Sales executives are not permitted to download or export lead dossiers.');
+      return;
+    }
     const leadsToExport = selectedLeadIds.length > 0
       ? leads.filter((l) => selectedLeadIds.includes(l.id))
       : filteredLeads;
 
     exportLeadsToExcel(leadsToExport, followUps);
     toast.success(`Exported ${leadsToExport.length} leads to Excel (.xlsx) with 16 columns.`);
-  }, [selectedLeadIds, leads, filteredLeads, followUps]);
+  }, [canExportData, selectedLeadIds, leads, filteredLeads, followUps]);
 
   // CSV export with all 16 columns
   const handleExportCSV = useCallback(() => {
+    if (!canExportData) {
+      toast.error('Sales executives are not permitted to download or export lead dossiers.');
+      return;
+    }
     const leadsToExport = selectedLeadIds.length > 0
       ? leads.filter((l) => selectedLeadIds.includes(l.id))
       : filteredLeads;
 
     exportLeadsToCsv(leadsToExport, followUps);
     toast.success(`Exported ${leadsToExport.length} leads to CSV with 16 columns.`);
-  }, [selectedLeadIds, leads, filteredLeads, followUps]);
+  }, [canExportData, selectedLeadIds, leads, filteredLeads, followUps]);
 
   const handleClearAllLeads = useCallback(() => {
+    if (!canDeleteLead) {
+      toast.error('Sales executives are not permitted to remove leads.');
+      return;
+    }
     if (confirm('Are you sure you want to remove ALL leads from the system? This action cannot be undone.')) {
       clearAllLeads();
       setSelectedLeadIds([]);
       toast.success('All leads have been removed.');
     }
-  }, [clearAllLeads]);
+  }, [canDeleteLead, clearAllLeads]);
 
   const handleBulkDelete = useCallback(() => {
+    if (!canDeleteLead) {
+      toast.error('Sales executives are not permitted to delete leads.');
+      return;
+    }
     if (selectedLeadIds.length === 0) return;
     if (confirm(`Are you sure you want to delete ${selectedLeadIds.length} selected lead(s)?`)) {
       deleteLeads(selectedLeadIds);
       setSelectedLeadIds([]);
       toast.success(`Deleted ${selectedLeadIds.length} lead(s).`);
     }
-  }, [selectedLeadIds, deleteLeads]);
+  }, [canDeleteLead, selectedLeadIds, deleteLeads]);
 
   const handleDragStart = (leadId: string) => {
     setDraggedLeadId(leadId);
@@ -402,34 +425,40 @@ export function Leads() {
             </button>
           </div>
 
-          <button
-            onClick={handleExportExcel}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold transition-all shadow-xs"
-            title="Export leads to Excel (.xlsx) with 16 columns"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Excel (.xlsx)</span>
-          </button>
+          {canExportData && (
+            <>
+              <button
+                onClick={handleExportExcel}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold transition-all shadow-xs"
+                title="Export leads to Excel (.xlsx) with 16 columns"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Excel (.xlsx)</span>
+              </button>
 
-          <button
-            onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-border hover:border-gold/40 bg-surface text-xs font-medium text-ink transition-colors shadow-sm"
-            title="Export leads to CSV with 16 columns"
-          >
-            <Download className="w-3.5 h-3.5 text-gold" />
-            <span className="hidden sm:inline">CSV</span>
-          </button>
+              <button
+                onClick={handleExportCSV}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-border hover:border-gold/40 bg-surface text-xs font-medium text-ink transition-colors shadow-sm"
+                title="Export leads to CSV with 16 columns"
+              >
+                <Download className="w-3.5 h-3.5 text-gold" />
+                <span className="hidden sm:inline">CSV</span>
+              </button>
+            </>
+          )}
 
-          <button
-            onClick={() => setIsCsvImportOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-border hover:border-gold/40 bg-surface text-xs font-medium text-ink transition-colors shadow-sm"
-            title="Import Leads from Excel (.xlsx) or CSV"
-          >
-            <Upload className="w-3.5 h-3.5 text-gold" />
-            <span className="hidden sm:inline">Import Excel / CSV</span>
-          </button>
+          {canImportData && (
+            <button
+              onClick={() => setIsCsvImportOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-border hover:border-gold/40 bg-surface text-xs font-medium text-ink transition-colors shadow-sm"
+              title="Import Leads from Excel (.xlsx) or CSV"
+            >
+              <Upload className="w-3.5 h-3.5 text-gold" />
+              <span className="hidden sm:inline">Import Excel / CSV</span>
+            </button>
+          )}
 
-          {leads.length > 0 && (
+          {canDeleteLead && leads.length > 0 && (
             <button
               onClick={handleClearAllLeads}
               className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-red-500/30 hover:border-red-500/60 bg-red-500/10 hover:bg-red-500/20 text-xs font-medium text-red-400 transition-colors shadow-sm"
@@ -525,18 +554,23 @@ export function Leads() {
             <option value="cold">❄️ Cold</option>
           </select>
 
-          {/* Source Filter */}
+          {/* Lead Type / Source Filter */}
           <select
             value={filters.source}
             onChange={(e) => setFilters({ source: e.target.value as any })}
             className="h-9 rounded-input border border-border bg-surface px-2.5 text-xs text-ink focus:outline-none focus:border-gold hidden sm:inline"
           >
-            <option value="all">All Sources</option>
-            <option value="Instagram">Instagram (AD/Elle Decor)</option>
-            <option value="Referral">Private Referral</option>
-            <option value="Architect Partner">Architect Partner</option>
+            <option value="all">All Lead Types</option>
+            <option value="Meta Ads">Meta Ads</option>
+            <option value="Google Ads">Google Ads</option>
+            <option value="Reference">Reference</option>
+            <option value="Personal reference">Personal reference</option>
+            <option value="BuyOut/Third-Party">BuyOut/Third-Party</option>
+            <option value="Instagram">Instagram</option>
             <option value="Google">Google Search</option>
+            <option value="Referral">Private Referral</option>
             <option value="Walk-in">Walk-in Studio</option>
+            <option value="Architect Partner">Architect Partner</option>
           </select>
 
           {(filters.search || filters.phase !== 'all' || filters.temperature !== 'all' || filters.source !== 'all') && (
@@ -558,33 +592,39 @@ export function Leads() {
             <span>{selectedLeadIds.length} lead{selectedLeadIds.length > 1 ? 's' : ''} selected</span>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={handleExportExcel}
-              className="text-xs h-8 gap-1.5 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/10"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Export Excel (.xlsx)</span>
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={handleExportCSV}
-              className="text-xs h-8 gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5 text-gold" />
-              <span>Export CSV</span>
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={handleBulkDelete}
-              className="text-xs h-8 gap-1.5 text-red-400 border-red-500/30 hover:bg-red-500/10 hover:border-red-500/60"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete Selected ({selectedLeadIds.length})</span>
-            </Button>
+            {canExportData && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleExportExcel}
+                  className="text-xs h-8 gap-1.5 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/10"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Export Excel (.xlsx)</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleExportCSV}
+                  className="text-xs h-8 gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-gold" />
+                  <span>Export CSV</span>
+                </Button>
+              </>
+            )}
+            {canDeleteLead && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={handleBulkDelete}
+                className="text-xs h-8 gap-1.5 text-red-400 border-red-500/30 hover:bg-red-500/10 hover:border-red-500/60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Selected ({selectedLeadIds.length})</span>
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"

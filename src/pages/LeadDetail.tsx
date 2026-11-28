@@ -198,6 +198,10 @@ export function LeadDetail() {
   };
 
   const handleDelete = () => {
+    if (!canDeleteLead) {
+      toast.error('Sales executives are not permitted to delete leads.');
+      return;
+    }
     if (confirm(`Are you sure you want to delete lead ${lead.name}? This action cannot be undone.`)) {
       deleteLead(lead.id);
       toast('Lead deleted');
@@ -618,7 +622,7 @@ export function LeadDetail() {
                 <h3 className="font-serif font-semibold text-base text-ink flex items-center justify-between">
                   <span>Customer Qualification & Marketing Attribution</span>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface border border-gold/30 text-gold uppercase font-bold">
-                    Source: {lead.source}
+                    Lead Type: {lead.source}
                   </span>
                 </h3>
 

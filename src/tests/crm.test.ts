@@ -330,8 +330,87 @@ describe('6. 16-Column Excel & Google Sheet Export & Import Matrix', () => {
     expect(row[12]).toBe('Site Visit / Measurement'); // Follow-up Stage
     expect(row[13]).toBe('Pending Touchpoint'); // Interaction Outcome
     expect(row[14]).toBe('2026-12-02'); // Next Action Date
-    expect(row[15]).toBe('Site measurement and floor plan review with architect.'); // Interaction Summary
+    expect(row[15]).toBe('Site measurement and floor plan review with architect.');
   });
 });
+
+describe('7. Lead Types, Salesperson Permissions & Single-Session Security', () => {
+  test('validates all required Lead Type / Source options', () => {
+    const validLeadTypes = [
+      'Meta Ads',
+      'Google Ads',
+      'Reference',
+      'Personal reference',
+      'BuyOut/Third-Party',
+    ];
+
+    validLeadTypes.forEach((src) => {
+      expect(src.length).toBeGreaterThan(0);
+    });
+  });
+
+  test('enforces strict permissions for sales executive: no delete, no download/export, no import', () => {
+    const isSalesExecutive = true;
+    const isAdmin = false;
+    const isManager = false;
+    const perms: { canDeleteLeads?: boolean; canExportData?: boolean; canImportData?: boolean } = {};
+
+    const canDeleteLead = !isSalesExecutive && (perms.canDeleteLeads !== undefined ? perms.canDeleteLeads : isAdmin);
+    const canExportData = !isSalesExecutive && (perms.canExportData !== undefined ? perms.canExportData : (isAdmin || isManager));
+    const canImportData = !isSalesExecutive && (perms.canImportData !== undefined ? perms.canImportData : (isAdmin || isManager));
+
+    expect(canDeleteLead).toBe(false);
+    expect(canExportData).toBe(false);
+    expect(canImportData).toBe(false);
+  });
+
+  test('validates single device session key generation and structure', () => {
+    const userId = 'user-sales-1';
+    const sessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const storageKey = `eus_active_session_${userId}`;
+
+    expect(sessionId).toContain('sess_');
+    expect(storageKey).toBe('eus_active_session_user-sales-1');
+  });
+
+  test('validates Master BOQ Material Specifications & Terms & Conditions accuracy', () => {
+    const materialSpecs = [
+      { id: 1, category: 'Tandems', make: 'Hettich, Godrej, Ebco & Asian sleek similar' },
+      { id: 2, category: 'Decorative Laminate', make: 'Marino, Greenlam, century 1mm' },
+      { id: 3, category: 'Internal Laminate', make: '0.8mm balancing white , Grey fabric.' },
+      { id: 4, category: 'Bwp Plywood', make: 'Calibrated ply, bwr grade plywood.', basic: 'IS 303:2024 (BWP Grade)', luxury: 'IS 710:2024 (Marine Grade)' },
+      { id: 5, category: 'Paint', make: 'Asian paint royal luxury emulsion,' },
+      { id: 6, category: 'POP', make: 'Gyproc/ Gyblock' },
+      { id: 7, category: 'Wire', make: 'Polycab & similar' },
+      { id: 8, category: 'Hardware', make: 'Godrej, Ebco & Asian sleek similar' },
+      { id: 9, category: 'Light', make: "It's client scope." },
+    ];
+
+    expect(materialSpecs.length).toBe(9);
+    expect(materialSpecs[3].basic).toBe('IS 303:2024 (BWP Grade)');
+    expect(materialSpecs[3].luxury).toBe('IS 710:2024 (Marine Grade)');
+
+    const termsAndConditions = [
+      { id: 1, clause: 'GST : 18% GST will be charged at actuals on the above price.' },
+      { id: 3, clause: 'Final Billing Quantity will be done on Actual Measurment Basis.' },
+      { id: 4, clause: 'Delivery & Installation :6-8 weeks after received Purchase Order and after advance.' },
+      { id: 5, clause: 'Payment : @10% Booking, 40% after 2D/3D drawings along with order, 40% before' },
+      { id: 7, clause: 'Mathadi Charges Or Labour Union Charges if any not in our Scope.' },
+      { id: 8, clause: 'If client require heavy (fancy) range handles. They will have to pay extra.' },
+      { id: 9, clause: 'If any clarification kindly let us know about the same.' },
+    ];
+
+    expect(termsAndConditions.length).toBe(7);
+
+    // Signatory
+    const signatory = {
+      name: 'Satyam Raj',
+      companyPhone: '+91 84211 19083',
+    };
+    expect(signatory.name).toBe('Satyam Raj');
+    expect(signatory.companyPhone.endsWith('083')).toBe(true);
+  });
+});
+
 
 

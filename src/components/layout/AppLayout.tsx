@@ -15,10 +15,14 @@ import { useLeadStore } from '@/store/useLeadStore';
 import { logger } from '@/lib/logger';
 import { Toaster } from 'sonner';
 import { useIdleTimeout } from '@/hooks/useIdleTimeout';
+import { useSingleSession } from '@/hooks/useSingleSession';
 
 export function AppLayout() {
   // Automatically logs out user to /login if inactive
   useIdleTimeout();
+
+  // Enforces single-device login per user account (auto-terminates older sessions on concurrent login)
+  useSingleSession();
 
   const { googleSheetModalOpen, setGoogleSheetModalOpen } = useUiStore();
   const { syncWithGoogleSheet, lastSheetSync } = useLeadStore();

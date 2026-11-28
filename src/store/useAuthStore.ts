@@ -15,6 +15,7 @@ interface AuthState {
   users: User[];
   isAuthenticated: boolean;
   activeOtp: ActiveOtpState | null;
+  activeSessionId: string | null;
   setCurrentUser: (user: User) => void;
   login: (user: User) => void;
   logout: () => void;
@@ -83,21 +84,56 @@ export const useAuthStore = create<AuthState>()(
       users: SEED_USERS,
       isAuthenticated: true,
       activeOtp: null,
+      activeSessionId: null,
 
       setCurrentUser: (user: User) => set({ currentUser: user }),
 
       login: (user: User) => {
-        set({
-          currentUser: user,
+        const sessionId = 'eus_sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
+        const updatedUser: User = {
+          ...user,
+          currentSessionId: sessionId,
+          lastLoginAt: new Date().toISOString(),
+        };
+
+        // Broadcast new login to all other open tabs/windows
+        try {
+          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+            const channel = new BroadcastChannel('eus_session_sync');
+            channel.postMessage({
+              type: 'NEW_LOGIN',
+              userId: user.id,
+              sessionId,
+              timestamp: Date.now(),
+            });
+            channel.close();
+          }
+        } catch {}
+
+        // Update cross-tab / cross-window storage key
+        try {
+          if (typeof window !== 'undefined' && window.localStorage) {
+            localStorage.setItem(
+              `eus_active_session_${user.id}`,
+              JSON.stringify({ sessionId, timestamp: Date.now() })
+            );
+          }
+        } catch {}
+
+        set((state) => ({
+          currentUser: updatedUser,
+          activeSessionId: sessionId,
           isAuthenticated: true,
           activeOtp: null,
-        });
+          users: state.users.map((u) => (u.id === user.id ? updatedUser : u)),
+        }));
       },
 
       logout: () => {
         set({
           isAuthenticated: false,
           activeOtp: null,
+          activeSessionId: null,
         });
       },
 

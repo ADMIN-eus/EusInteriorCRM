@@ -11,6 +11,11 @@ import { cn } from '@/lib/utils';
 import { addDays, formatISO } from 'date-fns';
 
 const SOURCES: LeadSource[] = [
+  'Meta Ads',
+  'Google Ads',
+  'Reference',
+  'Personal reference',
+  'BuyOut/Third-Party',
   'Instagram',
   'Facebook Ads',
   'Google',
@@ -61,7 +66,7 @@ export function QuickAddModal() {
   const [email, setEmail] = useState('');
   const [locality, setLocality] = useState('');
   const [city, setCity] = useState('Bengaluru');
-  const [source, setSource] = useState<LeadSource>('Instagram');
+  const [source, setSource] = useState<LeadSource>('Meta Ads');
   const [propertyType, setPropertyType] = useState<PropertyType>('3 BHK');
   const [carpetArea, setCarpetArea] = useState('2200');
   const [projectType, setProjectType] = useState<ProjectType>('Full Home');
@@ -227,7 +232,7 @@ export function QuickAddModal() {
                   />
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
-                      Lead Source
+                      Lead Type / Source
                     </label>
                     <select
                       value={source}
@@ -469,7 +474,7 @@ export function QuickAddModal() {
                     <div className="grid grid-cols-2 gap-3">
                       <div className="flex flex-col gap-1.5">
                         <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
-                          Inbound Source
+                          Lead Type / Source
                         </label>
                         <select
                           value={source}

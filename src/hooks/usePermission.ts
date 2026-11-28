@@ -18,7 +18,7 @@ export function usePermission() {
   const canCreateLeads = perms.canCreateLeads !== undefined ? perms.canCreateLeads : true;
   const canEditLeads = perms.canEditLeads !== undefined ? perms.canEditLeads : true;
   const canDeleteLead =
-    perms.canDeleteLeads !== undefined ? perms.canDeleteLeads : isAdmin;
+    !isSalesExecutive && (perms.canDeleteLeads !== undefined ? perms.canDeleteLeads : isAdmin);
   const canReassignLead =
     perms.canReassignLeads !== undefined ? perms.canReassignLeads : (isAdmin || isManager);
   const canFilterByTeam = canViewAllLeads;
@@ -39,7 +39,9 @@ export function usePermission() {
   const canConfigureSheets =
     perms.canConfigureSheets !== undefined ? perms.canConfigureSheets : isAdmin;
   const canExportData =
-    perms.canExportData !== undefined ? perms.canExportData : (isAdmin || isManager);
+    !isSalesExecutive && (perms.canExportData !== undefined ? perms.canExportData : (isAdmin || isManager));
+  const canImportData =
+    !isSalesExecutive && (perms.canImportData !== undefined ? perms.canImportData : (isAdmin || isManager));
 
   // Discount / Concession Permissions
   const canApproveDiscounts =
@@ -97,6 +99,7 @@ export function usePermission() {
     canSetTeamTargets,
     canConfigureSheets,
     canExportData,
+    canImportData,
 
     // Quotation permissions
     canApproveDiscounts,
