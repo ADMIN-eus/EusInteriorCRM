@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Outlet } from 'react-router-dom';
 import { DesktopSidebar } from './DesktopSidebar';
 import { MobileTopBar } from './MobileTopBar';
@@ -11,8 +11,6 @@ import { NotificationDrawer } from './NotificationDrawer';
 import { ExecutiveBriefingModal } from './ExecutiveBriefingModal';
 import { GoogleSheetSyncModal } from '../sheets/GoogleSheetSyncModal';
 import { useUiStore } from '@/store/useUiStore';
-import { useLeadStore } from '@/store/useLeadStore';
-import { logger } from '@/lib/logger';
 import { Toaster } from 'sonner';
 import { useIdleTimeout } from '@/hooks/useIdleTimeout';
 import { useSingleSession } from '@/hooks/useSingleSession';
@@ -25,14 +23,6 @@ export function AppLayout() {
   useSingleSession();
 
   const { googleSheetModalOpen, setGoogleSheetModalOpen } = useUiStore();
-  const { syncWithGoogleSheet, lastSheetSync } = useLeadStore();
-
-  useEffect(() => {
-    // Automatically stream real live data from the Google Sheet on first mount
-    syncWithGoogleSheet().catch((e) => {
-      logger.warn('Initial Google Sheet background sync notice', { context: 'AppLayout', error: e });
-    });
-  }, []);
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-background text-ink antialiased selection:bg-gold/20 selection:text-gold-light">
