@@ -50,9 +50,9 @@ export const useNotificationStore = create<NotificationState>()(
     }),
     {
       name: 'eus_notification_storage',
-      version: 3,
+      version: 4,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 3) {
+        if (!persistedState || version < 4) {
           return {
             ...persistedState,
             notifications: [],

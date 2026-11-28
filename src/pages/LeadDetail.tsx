@@ -22,6 +22,7 @@ import { ClientRemarkModal } from '@/components/leads/ClientRemarkModal';
 import { SiteVisitModal } from '@/components/leads/SiteVisitModal';
 import { convertLeadToProject } from '@/lib/projectConversion';
 import { calculateLeadScore } from '@/lib/leadScoring';
+import { getLeadSlaInfo, getLeadRottingInfo } from '@/lib/leadSla';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -146,6 +147,8 @@ export function LeadDetail() {
   const leadProject = projects.find((p) => p.leadId === lead.id);
   const assignee = users.find((u) => u.id === lead.assignedTo);
   const leadScore = calculateLeadScore(lead);
+  const slaInfo = getLeadSlaInfo(lead);
+  const rottingInfo = getLeadRottingInfo(lead);
 
   const daysInactive = daysSince(lead.lastActivityAt);
   const isStale = daysInactive >= 3 && lead.stage !== 'lost' && lead.stage !== 'post_handover';
@@ -292,6 +295,16 @@ export function LeadDetail() {
                 >
                   ★ {leadScore.tier} ({leadScore.totalScore} pts)
                 </span>
+                {slaInfo.status !== 'contacted' && (
+                  <span className={cn('font-mono text-[10px] px-2.5 py-0.5 rounded-full border', slaInfo.badgeClass)}>
+                    {slaInfo.label}
+                  </span>
+                )}
+                {rottingInfo.isRotting && (
+                  <span className={cn('font-mono text-[10px] px-2.5 py-0.5 rounded-full border', rottingInfo.badgeClass)}>
+                    {rottingInfo.label}
+                  </span>
+                )}
               </div>
               <p className="text-xs sm:text-sm text-muted-text mt-1">
                 {lead.propertyType} • {lead.carpetArea} sq ft • {lead.locality}, {lead.city}

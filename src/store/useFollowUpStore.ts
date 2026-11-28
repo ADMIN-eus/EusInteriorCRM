@@ -205,9 +205,9 @@ export const useFollowUpStore = create<FollowUpState>()(
     }),
     {
       name: 'eus_followup_storage',
-      version: 5,
+      version: 6,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 5) {
+        if (!persistedState || version < 6) {
           return {
             ...persistedState,
             followUps: [],

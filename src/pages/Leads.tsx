@@ -41,7 +41,9 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { CsvImportModal } from '@/components/leads/CsvImportModal';
+import { WhatsAppModal } from '@/components/leads/WhatsAppModal';
 import { calculateLeadScore } from '@/lib/leadScoring';
+import { getLeadSlaInfo, getLeadRottingInfo } from '@/lib/leadSla';
 
 // Memoized table row for smooth and instant list rendering
 interface LeadTableRowProps {
@@ -51,6 +53,7 @@ interface LeadTableRowProps {
   currency: CurrencyCode;
   onToggleSelect: (id: string) => void;
   onNavigate: (id: string) => void;
+  onOpenWhatsApp?: (lead: Lead) => void;
 }
 
 const LeadTableRow = React.memo(function LeadTableRow({
@@ -60,10 +63,12 @@ const LeadTableRow = React.memo(function LeadTableRow({
   currency,
   onToggleSelect,
   onNavigate,
+  onOpenWhatsApp,
 }: LeadTableRowProps) {
   const daysInactive = daysSince(lead.lastActivityAt);
-  const isStale = daysInactive >= 3 && lead.stage !== 'lost' && lead.stage !== 'post_handover';
   const score = calculateLeadScore(lead);
+  const slaInfo = getLeadSlaInfo(lead);
+  const rottingInfo = getLeadRottingInfo(lead);
 
   return (
     <tr
@@ -89,10 +94,10 @@ const LeadTableRow = React.memo(function LeadTableRow({
         </button>
       </td>
 
-      <td className="py-3.5 px-4 min-w-[220px]">
+      <td className="py-3.5 px-4 min-w-[240px]">
         <div className="flex items-center gap-3">
           <MonogramAvatar name={lead.name} stageId={lead.stage} size="md" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="font-serif font-bold text-sm text-ink group-hover:text-gold transition-colors truncate">
                 {lead.name}
@@ -100,6 +105,17 @@ const LeadTableRow = React.memo(function LeadTableRow({
               <span className="text-[10px] font-mono text-muted-text">
                 {lead.leadCode}
               </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenWhatsApp?.(lead);
+                }}
+                title="Open WhatsApp Quick-Action"
+                className="p-1 rounded text-emerald-500 hover:bg-emerald-500/10 transition-colors"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-[#25D366]" />
+              </button>
               {lead.latestInterestLevel && (
                 <span
                   className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full font-bold border ${lead.latestInterestLevel === 'ready_to_close'
@@ -118,6 +134,19 @@ const LeadTableRow = React.memo(function LeadTableRow({
             <p className="text-[11px] text-muted-text truncate mt-0.5">
               {lead.propertyType} • {lead.locality} • {lead.carpetArea} sq ft
             </p>
+            {/* SLA & Rotting Alert Badges */}
+            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+              {slaInfo.status !== 'contacted' && (
+                <span className={cn('text-[9px] font-mono px-1.5 py-0.2 rounded border', slaInfo.badgeClass)}>
+                  {slaInfo.label}
+                </span>
+              )}
+              {rottingInfo.isRotting && (
+                <span className={cn('text-[9px] font-mono px-1.5 py-0.2 rounded border', rottingInfo.badgeClass)}>
+                  {rottingInfo.label}
+                </span>
+              )}
+            </div>
             {lead.latestRemarkSummary && (
               <p className="text-[10px] text-muted-text/80 truncate mt-0.5 italic max-w-[280px]">
                 "{lead.latestRemarkSummary}"
@@ -177,10 +206,10 @@ const LeadTableRow = React.memo(function LeadTableRow({
 
       <td className="py-3.5 px-4 text-right whitespace-nowrap">
         <div className="flex flex-col items-end">
-          <span className={cn('text-[11px] font-mono', isStale ? 'text-status-clay font-bold' : 'text-muted-text')}>
+          <span className={cn('text-[11px] font-mono', rottingInfo.isRotting ? 'text-status-clay font-bold' : 'text-muted-text')}>
             {daysInactive === 0 ? 'Today' : `${daysInactive}d ago`}
           </span>
-          {isStale && (
+          {rottingInfo.isRotting && (
             <span className="text-[9px] uppercase px-1.5 py-0.2 rounded bg-status-clay/15 text-status-clay font-mono mt-0.5 border border-status-clay/30">
               Stale
             </span>
@@ -236,6 +265,8 @@ export function Leads() {
   // Active saved view
   const [activeSavedView, setActiveSavedView] = useState<string>('all');
   const [isCsvImportOpen, setIsCsvImportOpen] = useState<boolean>(false);
+  const [whatsAppLead, setWhatsAppLead] = useState<Lead | null>(null);
+  const [isWhatsAppOpen, setIsWhatsAppOpen] = useState<boolean>(false);
 
   // Filter & Search computation - fast and responsive
   const filteredLeads = useMemo(() => {
@@ -259,8 +290,13 @@ export function Leads() {
       // Presets
       if (activeSavedView === 'hot_this_week') {
         if (lead.temperature !== 'hot') return false;
-      } else if (activeSavedView === 'untouched_3days') {
-        if (daysSince(lead.lastActivityAt) < 3 || lead.stage === 'lost') return false;
+      } else if (activeSavedView === 'untouched_3days' || activeSavedView === 'rotting') {
+        if (!getLeadRottingInfo(lead).isRotting && daysSince(lead.lastActivityAt) < 3) return false;
+      } else if (activeSavedView === 'sla_overdue') {
+        if (!getLeadSlaInfo(lead).isBreached) return false;
+      } else if (activeSavedView === 'sla_fast') {
+        const sla = getLeadSlaInfo(lead);
+        if (sla.status !== 'within_15m' && sla.status !== 'within_1h') return false;
       } else if (activeSavedView === 'site_visits') {
         if (lead.stage !== 'site_visit_scheduled' && lead.stage !== 'site_visit_done') return false;
       } else if (activeSavedView === 'high_value') {
@@ -495,8 +531,10 @@ export function Leads() {
           { id: 'all', label: 'All Inquiries' },
           { id: 'high_value', label: '💎 Penthouse & Villas (₹1Cr+)' },
           { id: 'hot_this_week', label: '🔥 Hot Priority', icon: Flame },
+          { id: 'sla_fast', label: '⚡ Fast SLA (<1h)', icon: Clock },
+          { id: 'sla_overdue', label: '🚨 SLA Overdue', icon: AlertCircle },
+          { id: 'rotting', label: '⚠️ Stale / Neglected', icon: AlertCircle },
           { id: 'site_visits', label: '📐 Site Visits Pending' },
-          { id: 'untouched_3days', label: '⚠️ Stale Inactive', icon: AlertCircle },
           { id: 'my_leads', label: '👤 My Mandates' },
         ].map((view) => (
           <button
@@ -719,6 +757,10 @@ export function Leads() {
                       currency={currency}
                       onToggleSelect={toggleSelectLead}
                       onNavigate={handleNavigateToLead}
+                      onOpenWhatsApp={(targetLead) => {
+                        setWhatsAppLead(targetLead);
+                        setIsWhatsAppOpen(true);
+                      }}
                     />
                   ))
                 )}
@@ -774,6 +816,8 @@ export function Leads() {
                       const isStale = daysInactive >= 3 && stage.phase !== 'special';
                       const assignee = users.find((u) => u.id === lead.assignedTo);
                       const cardScore = calculateLeadScore(lead);
+                      const slaInfo = getLeadSlaInfo(lead);
+                      const rottingInfo = getLeadRottingInfo(lead);
 
                       return (
                         <div
@@ -799,6 +843,18 @@ export function Leads() {
                               </div>
                             </div>
                             <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setWhatsAppLead(lead);
+                                  setIsWhatsAppOpen(true);
+                                }}
+                                title="Open WhatsApp Quick-Action"
+                                className="p-1 rounded text-emerald-500 hover:bg-emerald-500/10 transition-colors"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5 text-[#25D366]" />
+                              </button>
                               <span
                                 className="text-[9px] font-mono px-1.5 py-0.2 rounded font-bold border"
                                 style={{
@@ -821,6 +877,20 @@ export function Leads() {
                             <span className="font-serif font-bold text-gold-gradient tabular-nums">
                               {formatCurrency(lead.budget, true, currency)}
                             </span>
+                          </div>
+
+                          {/* SLA & Rotting Alert Badges in Kanban */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {slaInfo.status !== 'contacted' && (
+                              <span className={cn('text-[8.5px] font-mono px-1.5 py-0.2 rounded border', slaInfo.badgeClass)}>
+                                {slaInfo.label}
+                              </span>
+                            )}
+                            {rottingInfo.isRotting && (
+                              <span className={cn('text-[8.5px] font-mono px-1.5 py-0.2 rounded border', rottingInfo.badgeClass)}>
+                                {rottingInfo.label}
+                              </span>
+                            )}
                           </div>
 
                           {lead.latestRemarkSummary && (
@@ -874,6 +944,16 @@ export function Leads() {
       <CsvImportModal
         isOpen={isCsvImportOpen}
         onClose={() => setIsCsvImportOpen(false)}
+      />
+
+      {/* WhatsApp Modal with High-Conversion Templates */}
+      <WhatsAppModal
+        lead={whatsAppLead}
+        isOpen={isWhatsAppOpen}
+        onClose={() => {
+          setIsWhatsAppOpen(false);
+          setWhatsAppLead(null);
+        }}
       />
     </div>
   );

@@ -188,6 +188,9 @@ export interface Lead {
   latestRemarkDate?: string;
   latestRemarkExecutive?: string;
   latestInterestLevel?: 'ready_to_close' | 'high' | 'medium' | 'low';
+  firstContactedAt?: string;
+  firstResponseMinutes?: number;
+  lastInteractionOutcome?: string;
 }
 
 export type ActivityType =

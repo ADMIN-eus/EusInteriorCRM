@@ -43,10 +43,10 @@ export const useProjectStore = create<ProjectState>()(
             const updatedMilestones = p.milestones.map((m) =>
               m.id === milestoneId
                 ? {
-                    ...m,
-                    status,
-                    completedDate: status === 'completed' ? now : undefined,
-                  }
+                  ...m,
+                  status,
+                  completedDate: status === 'completed' ? now : undefined,
+                }
                 : m
             );
             const completedCount = updatedMilestones.filter((m) => m.status === 'completed').length;
@@ -68,11 +68,11 @@ export const useProjectStore = create<ProjectState>()(
             const updatedPayments = p.payments.map((py) =>
               py.id === paymentId
                 ? {
-                    ...py,
-                    ...details,
-                    status: 'received' as const,
-                    paidDate: details.paidDate || now,
-                  }
+                  ...py,
+                  ...details,
+                  status: 'received' as const,
+                  paidDate: details.paidDate || now,
+                }
                 : py
             );
             const totalPaid = updatedPayments
@@ -122,9 +122,9 @@ export const useProjectStore = create<ProjectState>()(
     }),
     {
       name: 'eus_project_storage',
-      version: 3,
+      version: 4,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 3 || !persistedState.projects || persistedState.projects.some((p: any) => p.leadId?.startsWith('lead-'))) {
+        if (!persistedState || version < 4 || !persistedState.projects || persistedState.projects.some((p: any) => p.leadId?.startsWith('lead-'))) {
           return {
             ...persistedState,
             projects: [],

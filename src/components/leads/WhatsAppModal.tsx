@@ -14,7 +14,7 @@ interface WhatsAppModalProps {
 
 export function WhatsAppModal({ lead, isOpen, onClose }: WhatsAppModalProps) {
   const { currentUser } = useAuthStore();
-  const { addActivity } = useLeadStore();
+  const { addActivity, updateLead } = useLeadStore();
 
   const [customMessage, setCustomMessage] = useState('');
   const [selectedTemplateIndex, setSelectedTemplateIndex] = useState(0);
@@ -22,6 +22,10 @@ export function WhatsAppModal({ lead, isOpen, onClose }: WhatsAppModalProps) {
   if (!isOpen || !lead) return null;
 
   const templates = [
+    {
+      title: '⚡ Instant Welcome & Portfolio (Meta/Google Ads)',
+      text: `Hello ${lead.name}, thank you for inquiring with EUS Interior Studio for your ${lead.propertyType} in ${lead.locality || 'Pune'}! I am ${currentUser.name}, your dedicated interior design consultant. We specialize in bespoke turnkey homes, factory precision modular joinery, and transparent BOQ pricing. Are you available for a quick 5-minute call today to discuss your floor plan and timeline? — EUS Interior Studio (www.eusinterior.in)`,
+    },
     {
       title: 'Baner Studio & VR Walkthrough',
       text: `Hello ${lead.name}, greetings from EUS Interior Pune! We have prepared your bespoke 3D layout & moodboard for your ${lead.propertyType} in ${lead.locality}. We would be delighted to host you for a material presentation & design walkthrough at our Baner Studio. Would this Thursday or Saturday afternoon suit your schedule? — ${currentUser.name}, EUS Interior Pune`,
@@ -36,7 +40,11 @@ export function WhatsAppModal({ lead, isOpen, onClose }: WhatsAppModalProps) {
     },
     {
       title: 'BOQ & Material Selection Review',
-      text: `Dear ${lead.name}, hope you had a chance to review the room-wise BOQ proposal sent for your ${lead.propertyType} in ${lead.locality}. We have specified genuine premium joinery and selected material finishes. Let us know when we can walk you through the details. Warm regards, ${currentUser.name}, EUS Interior Pune`,
+      text: `Dear ${lead.name}, hope you had a chance to review the room-wise BOQ proposal sent for your ${lead.propertyType} in ${lead.locality}. We have specified genuine premium joinery with IS 303 (BWP) / IS 710 (Marine) grade plywood and selected architectural finishes. Let us know when we can walk you through the details. Warm regards, ${currentUser.name}, EUS Interior Pune`,
+    },
+    {
+      title: 'Gentle Follow-Up & Check-In',
+      text: `Hi ${lead.name}, hope you are doing well! Following up on our recent conversation regarding the interior execution for your ${lead.propertyType} at ${lead.locality}. Have you had a chance to review our design proposal? Please let me know if you would like any customizations or floor plan modifications. — ${currentUser.name}, EUS Interior Studio`,
     },
     {
       title: 'सस्नेह नमस्कार (Marathi / English)',
@@ -48,12 +56,32 @@ export function WhatsAppModal({ lead, isOpen, onClose }: WhatsAppModalProps) {
 
   const handleSendWhatsApp = () => {
     // Format phone to international digits without spaces/plus for wa.me
-    const cleanPhone = lead.phone.replace(/[^0-9]/g, '');
+    const cleanPhone = (lead.whatsappNumber || lead.phone).replace(/[^0-9]/g, '');
+    const finalPhone = cleanPhone.startsWith('91') && cleanPhone.length > 10 ? cleanPhone : `91${cleanPhone.slice(-10)}`;
     const encodedText = encodeURIComponent(activeMessage);
-    const waUrl = `https://wa.me/${cleanPhone}?text=${encodedText}`;
+    const waUrl = `https://wa.me/${finalPhone}?text=${encodedText}`;
 
     // Open WhatsApp in new tab
     window.open(waUrl, '_blank');
+
+    // Update SLA first touch timestamp if not set
+    const now = new Date();
+    const createdTime = new Date(lead.createdAt || Date.now()).getTime();
+    const elapsedMins = Math.max(1, Math.floor((now.getTime() - createdTime) / (1000 * 60)));
+
+    if (!lead.firstContactedAt) {
+      updateLead(lead.id, {
+        firstContactedAt: now.toISOString(),
+        firstResponseMinutes: elapsedMins,
+        latestRemarkSummary: `WhatsApp: ${templates[selectedTemplateIndex]?.title || 'Custom Message'}`,
+        lastInteractionOutcome: 'WhatsApp Outreach Initiated',
+      });
+    } else {
+      updateLead(lead.id, {
+        latestRemarkSummary: `WhatsApp: ${templates[selectedTemplateIndex]?.title || 'Custom Message'}`,
+        lastInteractionOutcome: 'WhatsApp Outreach Initiated',
+      });
+    }
 
     // Log in activity timeline
     addActivity(lead.id, {

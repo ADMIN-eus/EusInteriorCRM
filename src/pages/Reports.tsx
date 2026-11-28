@@ -59,17 +59,26 @@ export function Reports() {
     };
   });
 
-  // 2. Source Performance with Revenue
-  const sourceStats: Record<string, { count: number; value: number }> = {};
+  // 2. Source Performance with Revenue & Conversion Tracking
+  const sourceStats: Record<string, { count: number; value: number; siteVisits: number; bookings: number }> = {};
   leads.forEach((l) => {
-    if (!sourceStats[l.source]) sourceStats[l.source] = { count: 0, value: 0 };
+    if (!sourceStats[l.source]) sourceStats[l.source] = { count: 0, value: 0, siteVisits: 0, bookings: 0 };
     sourceStats[l.source].count += 1;
     sourceStats[l.source].value += l.budget || 0;
+    if (l.stage === 'site_visit_scheduled' || l.stage === 'site_visit_done') {
+      sourceStats[l.source].siteVisits += 1;
+    }
+    if (l.stage === 'booking_token' || l.stage === 'design_contract' || l.stage === 'post_handover') {
+      sourceStats[l.source].bookings += 1;
+    }
   });
 
   const sourceData = Object.entries(sourceStats).map(([name, stat]) => ({
     name,
     leads: stat.count,
+    siteVisits: stat.siteVisits,
+    bookings: stat.bookings,
+    conversionRate: stat.count > 0 ? Math.round((stat.bookings / stat.count) * 100) : 0,
     revenue: stat.value,
     formattedRevenue: formatINR(stat.value, true, currency),
   }));
@@ -208,14 +217,20 @@ export function Reports() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Source ROI */}
         <div className="card-studio p-5 space-y-4">
-          <h3 className="font-serif font-semibold text-base text-ink">Source Performance & ROI</h3>
+          <div className="flex items-center justify-between">
+            <h3 className="font-serif font-semibold text-base text-ink">Source Performance & ROI</h3>
+            <span className="text-xs text-muted-text font-mono">Meta / Google / References</span>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-border/80 text-[10px] uppercase tracking-wider text-muted-text font-semibold">
                   <th className="py-2 px-3">Lead Source</th>
                   <th className="py-2 px-3 text-right">Leads</th>
-                  <th className="py-2 px-3 text-right">Value (₹)</th>
+                  <th className="py-2 px-3 text-right">Site Visits</th>
+                  <th className="py-2 px-3 text-right">Bookings</th>
+                  <th className="py-2 px-3 text-right">Conv %</th>
+                  <th className="py-2 px-3 text-right">Pipeline (₹)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
@@ -223,6 +238,13 @@ export function Reports() {
                   <tr key={s.name} className="hover:bg-surface-subtle/40">
                     <td className="py-2.5 px-3 font-medium text-ink">{s.name}</td>
                     <td className="py-2.5 px-3 text-right font-mono">{s.leads}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-sky-400">{s.siteVisits}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-emerald-400 font-bold">{s.bookings}</td>
+                    <td className="py-2.5 px-3 text-right font-mono">
+                      <span className="px-1.5 py-0.5 rounded bg-surface border border-gold/30 text-gold font-bold">
+                        {s.conversionRate}%
+                      </span>
+                    </td>
                     <td className="py-2.5 px-3 text-right font-serif font-bold text-ink tabular-nums">
                       {s.formattedRevenue}
                     </td>

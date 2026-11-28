@@ -46,7 +46,7 @@ export function FollowUpDetailModal({
 }: FollowUpDetailModalProps) {
   const navigate = useNavigate();
   const { completeFollowUp, rescheduleFollowUp, addFollowUp } = useFollowUpStore();
-  const { leads, getActivitiesForLead, addActivity } = useLeadStore();
+  const { leads, getActivitiesForLead, addActivity, updateLead, changeLeadStage } = useLeadStore();
   const { currentUser } = useAuthStore();
   const { currency } = useUiStore();
 
@@ -69,11 +69,18 @@ export function FollowUpDetailModal({
 
   const OUTCOME_PRESETS = [
     { id: 'connected_positive', label: '✅ Connected & Discussed (Positive)', nextType: 'meeting' as const },
-    { id: 'site_visit_fixed', label: '📐 Pune Site Measurement Booked', nextType: 'site_visit' as const },
+    { id: 'site_visit_fixed', label: '📐 Site Visit & Measurement Booked', nextType: 'site_visit' as const },
     { id: 'studio_visit_booked', label: '🏢 Baner/KP Studio Visit Booked', nextType: 'meeting' as const },
     { id: 'whatsapp_catalog_sent', label: '💬 WhatsApp 3D Concept Shared', nextType: 'whatsapp' as const },
-    { id: 'possession_delayed', label: '⏳ Builder Delayed Possession (Kolte/Godrej/VTP)', nextType: 'call' as const },
+    { id: 'plans_shared', label: '📑 Floor Plan / 2D Layout Received', nextType: 'meeting' as const },
+    { id: 'boq_discussed', label: '💰 BOQ Proposal & Specifications Discussed', nextType: 'call' as const },
+    { id: 'booking_confirmed', label: '🎉 Booking Advance / Token Confirmed', nextType: 'meeting' as const },
+    { id: 'callback_requested', label: '📞 Callback Requested (Busy / Driving)', nextType: 'call' as const },
     { id: 'call_not_answered', label: '⚠️ Not Reachable / Switched Off', nextType: 'call' as const },
+    { id: 'possession_delayed', label: '⏳ Possession Delayed (> 9 Months)', nextType: 'call' as const },
+    { id: 'budget_mismatch', label: '❌ Budget Mismatch (< ₹10 Lakhs)', nextType: 'call' as const },
+    { id: 'lost_competitor', label: '❌ Lost to Another Studio / Contractor', nextType: 'call' as const },
+    { id: 'invalid_lead', label: '🚫 Invalid Number / Not Inquiring', nextType: 'call' as const },
   ];
 
   const handleCompleteWithLog = (e: React.FormEvent) => {
@@ -90,7 +97,7 @@ export function FollowUpDetailModal({
       stageAtCompletion: lead?.stage,
     });
 
-    // 2. Add activity to lead timeline
+    // 2. Add activity to lead timeline & update lead state
     if (lead) {
       const activityType = followUp.type === 'quote_followup' ? 'quotation' : followUp.type;
       addActivity(lead.id, {
@@ -100,6 +107,33 @@ export function FollowUpDetailModal({
         outcome: outcomeObj?.label || 'Completed',
         remark: summary,
       });
+
+      const now = new Date();
+      const updates: Partial<Lead> = {
+        latestRemarkSummary: summary,
+        latestRemarkDate: formatISO(now),
+        latestRemarkExecutive: currentUser.name,
+        lastInteractionOutcome: outcomeObj?.label || 'Follow-up Conducted',
+      };
+
+      if (!lead.firstContactedAt) {
+        const createdTime = new Date(lead.createdAt || Date.now()).getTime();
+        const elapsedMins = Math.max(1, Math.floor((now.getTime() - createdTime) / (1000 * 60)));
+        updates.firstContactedAt = now.toISOString();
+        updates.firstResponseMinutes = elapsedMins;
+      }
+
+      // Auto stage progressions based on disposition
+      if (selectedOutcome === 'site_visit_fixed' && (lead.stage === 'new_lead' || lead.stage === 'contacted')) {
+        changeLeadStage(lead.id, 'site_visit_scheduled', { id: currentUser.id, name: currentUser.name }, { siteVisitDate: nextDate });
+      } else if (selectedOutcome === 'booking_confirmed') {
+        changeLeadStage(lead.id, 'booking_token', { id: currentUser.id, name: currentUser.name });
+      } else if (selectedOutcome === 'budget_mismatch' || selectedOutcome === 'lost_competitor' || selectedOutcome === 'invalid_lead') {
+        const reason = selectedOutcome === 'budget_mismatch' ? 'budget_unrealistic' : selectedOutcome === 'lost_competitor' ? 'went_with_competitor' : 'other';
+        changeLeadStage(lead.id, 'lost', { id: currentUser.id, name: currentUser.name }, { lostReason: reason, lostNotes: summary });
+      } else {
+        updateLead(lead.id, updates);
+      }
     }
 
     // 3. Schedule next follow-up if requested — with stage tracking

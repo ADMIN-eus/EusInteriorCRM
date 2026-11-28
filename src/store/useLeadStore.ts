@@ -59,6 +59,7 @@ interface LeadState {
   syncWithGoogleSheet: (sheetId?: string) => Promise<GoogleSheetSyncResult>;
   importSheetLeads: (newLeads: Lead[], options?: { replace?: boolean }) => void;
   resetData: () => void;
+  purgeAllPipelineData: () => void;
 }
 
 export const useLeadStore = create<LeadState>()(
@@ -360,12 +361,33 @@ export const useLeadStore = create<LeadState>()(
           sheetLeadsCount: 0,
         });
       },
+
+      purgeAllPipelineData: () => {
+        set({
+          leads: [],
+          activities: [],
+          filters: initialFilters,
+          isSheetSyncing: false,
+          lastSheetSync: null,
+          sheetError: null,
+          sheetLeadsCount: 0,
+        });
+        useFollowUpStore.getState().resetData();
+        // Clear local storage entries
+        try {
+          localStorage.removeItem('eus_lead_storage');
+          localStorage.removeItem('eus_followup_storage');
+          localStorage.removeItem('eus_quotation_storage');
+          localStorage.removeItem('eus_project_storage');
+          localStorage.removeItem('eus_notification_storage');
+        } catch (_) {}
+      },
     }),
     {
       name: 'eus_lead_storage',
-      version: 4,
+      version: 5,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 4) {
+        if (!persistedState || version < 5) {
           return {
             ...persistedState,
             leads: [],

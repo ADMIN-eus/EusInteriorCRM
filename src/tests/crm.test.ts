@@ -412,5 +412,74 @@ describe('7. Lead Types, Salesperson Permissions & Single-Session Security', () 
   });
 });
 
+describe('8. Speed-to-Lead SLA & Lead Rotting Monitoring Engine', () => {
+  const { getLeadSlaInfo, getLeadRottingInfo } = require('../lib/leadSla');
+
+  test('calculates Fast SLA (<15m) for fresh new ad leads', () => {
+    const freshLead = {
+      id: 'lead-fresh-1',
+      stage: 'new_lead',
+      createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(), // 5 mins ago
+    };
+
+    const sla = getLeadSlaInfo(freshLead);
+    expect(sla.status).toBe('within_15m');
+    expect(sla.isBreached).toBe(false);
+  });
+
+  test('calculates Breached SLA (>4h) for neglected new leads', () => {
+    const overdueLead = {
+      id: 'lead-overdue-1',
+      stage: 'new_lead',
+      createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(), // 5 hours ago
+    };
+
+    const sla = getLeadSlaInfo(overdueLead);
+    expect(sla.status).toBe('breached');
+    expect(sla.isBreached).toBe(true);
+  });
+
+  test('marks lead as Contacted once first contact timestamp is set', () => {
+    const contactedLead = {
+      id: 'lead-contacted-1',
+      stage: 'contacted',
+      createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+      firstContactedAt: new Date(Date.now() - 100 * 60 * 1000).toISOString(),
+      firstResponseMinutes: 20,
+    };
+
+    const sla = getLeadSlaInfo(contactedLead);
+    expect(sla.status).toBe('contacted');
+    expect(sla.elapsedMinutes).toBe(20);
+  });
+
+  test('identifies hot leads with >=3 days no activity as rotting', () => {
+    const rottingHotLead = {
+      id: 'lead-hot-stale-1',
+      temperature: 'hot',
+      stage: 'site_visit_done',
+      lastActivityAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(), // 4 days ago
+    };
+
+    const rotting = getLeadRottingInfo(rottingHotLead);
+    expect(rotting.isRotting).toBe(true);
+    expect(rotting.severity).toBe('critical');
+    expect(rotting.daysInactive).toBeGreaterThanOrEqual(3);
+  });
+
+  test('does not mark closed or booking leads as rotting', () => {
+    const closedWonLead = {
+      id: 'lead-won-1',
+      temperature: 'hot',
+      stage: 'booking_token',
+      lastActivityAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+
+    const rotting = getLeadRottingInfo(closedWonLead);
+    expect(rotting.isRotting).toBe(false);
+  });
+});
+
+
 
 
