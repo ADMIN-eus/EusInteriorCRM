@@ -122,12 +122,12 @@ export const useProjectStore = create<ProjectState>()(
     }),
     {
       name: 'eus_project_storage',
-      version: 2,
+      version: 3,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 2 || !persistedState.projects || persistedState.projects.some((p: any) => p.leadId?.startsWith('lead-'))) {
+        if (!persistedState || version < 3 || !persistedState.projects || persistedState.projects.some((p: any) => p.leadId?.startsWith('lead-'))) {
           return {
             ...persistedState,
-            projects: SEED_PROJECTS,
+            projects: [],
           };
         }
         return persistedState;

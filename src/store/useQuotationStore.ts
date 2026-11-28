@@ -88,9 +88,9 @@ export const useQuotationStore = create<QuotationState>()(
     }),
     {
       name: 'eus_quotation_storage',
-      version: 4,
+      version: 5,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 4) {
+        if (!persistedState || version < 5) {
           return {
             ...persistedState,
             quotations: [],

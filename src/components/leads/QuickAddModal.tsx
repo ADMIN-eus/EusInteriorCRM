@@ -306,8 +306,8 @@ export function QuickAddModal() {
                               ? t === 'hot'
                                 ? 'bg-status-clay/20 text-status-clay border-status-clay font-bold'
                                 : t === 'warm'
-                                ? 'bg-status-ochre/20 text-status-ochre border-status-ochre font-bold'
-                                : 'bg-status-slate/20 text-status-slate border-status-slate font-bold'
+                                  ? 'bg-status-ochre/20 text-status-ochre border-status-ochre font-bold'
+                                  : 'bg-status-slate/20 text-status-slate border-status-slate font-bold'
                               : 'border-border text-muted-text hover:bg-surface-subtle'
                           )}
                         >

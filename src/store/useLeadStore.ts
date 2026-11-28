@@ -205,6 +205,7 @@ export const useLeadStore = create<LeadState>()(
           activities: [],
           sheetLeadsCount: 0,
         });
+        useFollowUpStore.getState().resetData();
         currentLeads.forEach((l) => deleteLeadFromSupabase(l.id).catch(() => {}));
       },
 
@@ -362,13 +363,14 @@ export const useLeadStore = create<LeadState>()(
     }),
     {
       name: 'eus_lead_storage',
-      version: 3,
+      version: 4,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 3) {
+        if (!persistedState || version < 4) {
           return {
             ...persistedState,
             leads: [],
             activities: [],
+            sheetLeadsCount: 0,
           };
         }
         return persistedState;
