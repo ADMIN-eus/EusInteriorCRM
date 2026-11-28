@@ -17,14 +17,25 @@ import { toast } from 'sonner';
 import { playChime } from '@/services/otpService';
 
 export function Login() {
-  const { loginWithPassword } = useAuthStore();
+  const { loginWithPassword, isAuthenticated, currentUser } = useAuthStore();
   const navigate = useNavigate();
 
-  // Inputs: ONLY Username and Password
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin');
+  // Inputs: ONLY Username and Password (empty by default for secure access)
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  // If already authenticated with a valid session, redirect away from login
+  React.useEffect(() => {
+    if (isAuthenticated && currentUser) {
+      if (currentUser.role === 'sales_executive') {
+        navigate('/leads', { replace: true });
+      } else {
+        navigate('/', { replace: true });
+      }
+    }
+  }, [isAuthenticated, currentUser, navigate]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

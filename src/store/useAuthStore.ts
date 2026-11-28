@@ -82,7 +82,7 @@ export const useAuthStore = create<AuthState>()(
     (set, get) => ({
       currentUser: DEFAULT_ADMIN, // Rahul Upadhyay (Admin)
       users: SEED_USERS,
-      isAuthenticated: true,
+      isAuthenticated: false,
       activeOtp: null,
       activeSessionId: null,
 
@@ -245,15 +245,10 @@ export const useAuthStore = create<AuthState>()(
         // Validate password if provided or configured
         if (passwordOrPin && user.password) {
           const pass = passwordOrPin.trim();
-          if (
-            pass !== user.password &&
-            pass !== 'admin' &&
-            pass !== 'admin123' &&
-            pass !== '123456'
-          ) {
+          if (pass !== user.password) {
             return {
               success: false,
-              error: 'Invalid password. Please check your credentials or login via OTP.',
+              error: 'Invalid password. Please check your credentials.',
             };
           }
         }
@@ -291,16 +286,7 @@ export const useAuthStore = create<AuthState>()(
         }
 
         const pass = (password || '').trim();
-        const valid =
-          !user.password ||
-          pass === user.password ||
-          pass === 'admin' ||
-          pass === 'admin123' ||
-          pass === '123456' ||
-          pass === 'eus123' ||
-          pass === 'owner' ||
-          pass === 'sales' ||
-          pass === 'eus';
+        const valid = user.password ? pass === user.password : false;
 
         if (!valid) {
           return {
@@ -446,7 +432,16 @@ export const useAuthStore = create<AuthState>()(
       resetUsers: () => set({ users: SEED_USERS, currentUser: DEFAULT_ADMIN }),
     }),
     {
-      name: 'eus_auth_storage_v7',
+      name: 'eus_auth_storage_v8',
+      version: 1,
+      migrate: (persistedState: any) => {
+        // Enforce secure fresh login on version upgrade
+        return {
+          ...persistedState,
+          isAuthenticated: false,
+          activeSessionId: null,
+        };
+      },
     }
   )
 );

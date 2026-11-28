@@ -480,6 +480,34 @@ describe('8. Speed-to-Lead SLA & Lead Rotting Monitoring Engine', () => {
   });
 });
 
+describe('9. Secure Authentication & URL Access Protection', () => {
+  const { useAuthStore } = require('../store/useAuthStore');
+
+  test('enforces unauthenticated initial state to prevent URL auto-login bypass', () => {
+    // Fresh store should have isAuthenticated as false
+    const state = useAuthStore.getState();
+    expect(state.isAuthenticated).toBe(false);
+  });
+
+  test('rejects login with invalid password', () => {
+    const res = useAuthStore.getState().loginWithPassword('admin', 'wrong_password_123');
+    expect(res.success).toBe(false);
+    expect(res.error).toBe('Incorrect password. Please verify your credentials.');
+  });
+
+  test('successfully authenticates with valid credentials', () => {
+    const res = useAuthStore.getState().loginWithPassword('admin', 'admin');
+    expect(res.success).toBe(true);
+    expect(res.user?.username).toBe('admin');
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+
+    // Logout cleans session
+    useAuthStore.getState().logout();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+});
+
+
 
 
 
