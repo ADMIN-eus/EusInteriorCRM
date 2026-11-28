@@ -27,7 +27,7 @@ export const APP_CONFIG = {
   },
 
   googleSheets: {
-    defaultSheetId: '1AcxqO7egu1jXvA7wIfafBZenUEbVUdF4KoSXpUm7qJw',
+    defaultSheetId: '1qK4Rq1wY9-o_IL7meMJ6iQLI9pqTOU39BYOc2U0XLMg',
     get editUrl() {
       return `https://docs.google.com/spreadsheets/d/${this.defaultSheetId}/edit?usp=sharing`;
     },

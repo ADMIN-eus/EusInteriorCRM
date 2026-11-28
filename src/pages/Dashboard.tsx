@@ -435,10 +435,8 @@ export function Dashboard() {
         </div>
       </div>
 
-      {/* 3. Whale Account Radar & Strategic AI Concierge Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Premier Whale Deals (Top 3 Multi-Crore Projects) */}
-        <div className="card-luxe p-5 lg:col-span-2 flex flex-col">
+      {/* 3. Whale Account Radar */}
+      <div className="card-luxe p-5 flex flex-col">
           <div className="flex items-center justify-between pb-4 border-b border-border/80">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-gold/15 border border-gold/40 flex items-center justify-center text-gold">
@@ -523,73 +521,6 @@ export function Dashboard() {
             </button>
           </div>
         </div>
-
-        {/* AI Strategic Concierge / Intelligence Feed */}
-        <div className="card-luxe p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 pb-3 border-b border-border/80 mb-3">
-              <Sparkles className="w-4 h-4 text-gold" />
-              <h2 className="font-serif font-bold text-base text-ink">
-                EUS AI Concierge
-              </h2>
-            </div>
-            <p className="text-xs text-muted-text mb-4">
-              Real-time strategic cues to maximize deal velocity
-            </p>
-
-            <div className="space-y-3">
-              <div className="p-3 rounded-card bg-surface-subtle/80 border border-border/80 text-xs space-y-1">
-                <div className="flex items-center justify-between text-gold font-mono text-[10px] font-semibold">
-                  <span>HIGH PRIORITY OPPORTUNITY</span>
-                  <span>TODAY</span>
-                </div>
-                <p className="text-ink font-medium">
-                  Vikramaditya Roy (₹2.5 Cr Penthouse)
-                </p>
-                <p className="text-muted-text text-[11px] leading-relaxed">
-                  Interactive 3D presentation viewed 3x today. Schedule virtual walkthrough presentation before 6:00 PM.
-                </p>
-              </div>
-
-              <div className="p-3 rounded-card bg-surface-subtle/80 border border-border/80 text-xs space-y-1">
-                <div className="flex items-center justify-between text-status-sage font-mono text-[10px] font-semibold">
-                  <span>MATERIAL CURATION</span>
-                  <span>48H SLA</span>
-                </div>
-                <p className="text-ink font-medium">
-                  Radhika Goenka (₹1.8 Cr Villa)
-                </p>
-                <p className="text-muted-text text-[11px] leading-relaxed">
-                  Quotation in review. Dispatching physical Italian marble & veneer sample box recommended.
-                </p>
-              </div>
-
-              <div className="p-3 rounded-card bg-surface-subtle/80 border border-border/80 text-xs space-y-1">
-                <div className="flex items-center justify-between text-status-clay font-mono text-[10px] font-semibold">
-                  <span>UNTOUCHED LEAD ALERT</span>
-                  <span>SLA WARNING</span>
-                </div>
-                <p className="text-ink font-medium">
-                  {hotUntouchedLeads[0]?.name || 'Dr. Sameer Khan'} (High Intent)
-                </p>
-                <p className="text-muted-text text-[11px] leading-relaxed">
-                  Inquiry submitted from Architectural Digest Instagram campaign. Initiate first discovery call.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="pt-4 border-t border-border/80 mt-4">
-            <button
-              onClick={() => navigate('/followups')}
-              className="w-full py-2 rounded-input bg-surface-subtle hover:bg-surface border border-border text-xs font-semibold text-ink transition-colors flex items-center justify-center gap-1.5"
-            >
-              <CalendarCheck className="w-3.5 h-3.5 text-gold" />
-              <span>Open Follow-Up Command Center</span>
-            </button>
-          </div>
-        </div>
-      </div>
 
       {/* 4. Interactive Studio Pipeline Runway (Phases 1 to 4) */}
       <div className="card-luxe p-5">

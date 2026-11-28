@@ -21,6 +21,7 @@ export const EXCEL_LEAD_HEADERS = [
   'Interaction Outcome',
   'Next Action Date',
   'Interaction Summary',
+  'Lead Type',
 ] as const;
 
 export interface ParsedExcelLeadRow {
@@ -41,6 +42,7 @@ export interface ParsedExcelLeadRow {
   interactionOutcome?: string;
   nextActionDate?: string;
   interactionSummary?: string;
+  leadType?: string;
   isDuplicate?: boolean;
 }
 
@@ -123,6 +125,7 @@ export function formatLeadToExcelRow(lead: Lead, followUp?: FollowUp): (string |
     interactionOutcome,
     nextActionDate,
     interactionSummary,
+    lead.source || 'Meta Ads',
   ];
 }
 
@@ -166,6 +169,7 @@ export function exportLeadsToExcel(
     { wch: 24 }, // Interaction Outcome
     { wch: 16 }, // Next Action Date
     { wch: 40 }, // Interaction Summary
+    { wch: 20 }, // Lead Type
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, 'Leads & Follow-ups');
@@ -226,6 +230,7 @@ export function downloadSampleExcelTemplate(): void {
       'Site Visit Fixed',
       format(new Date(Date.now() + 3 * 86400000), 'yyyy-MM-dd'),
       'Confirmed site visit on Sus road for floor measurement.',
+      'Meta Ads',
     ],
     [
       'EUS-102',
@@ -244,6 +249,7 @@ export function downloadSampleExcelTemplate(): void {
       'Intro Call Pending',
       format(new Date(Date.now() + 1 * 86400000), 'yyyy-MM-dd'),
       'First discovery call to understand floor plan and budget preference.',
+      'Google Ads',
     ],
   ];
 
@@ -266,6 +272,7 @@ export function downloadSampleExcelTemplate(): void {
     { wch: 24 },
     { wch: 16 },
     { wch: 40 },
+    { wch: 20 },
   ];
   XLSX.utils.book_append_sheet(wb, ws, 'Lead Import Template');
   XLSX.writeFile(wb, 'EUS_Interior_Lead_Import_Template.xlsx');
@@ -294,6 +301,7 @@ export function downloadSampleCsvTemplate(): void {
       '"Site Visit Fixed"',
       `"${format(new Date(Date.now() + 3 * 86400000), 'yyyy-MM-dd')}"`,
       '"Confirmed site visit on Sus road for floor measurement."',
+      '"Meta Ads"',
     ].join(','),
   ].join('\n');
 
@@ -372,9 +380,10 @@ export async function parseExcelOrCsvFile(
     outcome: findCol(['interaction outcome', 'outcome', 'result']),
     nextActionDate: findCol(['next action date', 'next action', 'next date', 'due date', 'follow-up date']),
     summary: findCol(['interaction summary', 'summary', 'interaction notes']),
+    leadType: findCol(['lead type', 'source', 'lead source', 'ad source', 'channel']),
   };
 
-  // If standard 16-column layout without header matches:
+  // If standard 16/17-column layout without header matches:
   if (colIdx.name === -1 && rawRows[headerIndex].length >= 10) {
     colIdx.id = 0;
     colIdx.date = 1;
@@ -392,6 +401,7 @@ export async function parseExcelOrCsvFile(
     colIdx.outcome = 13;
     colIdx.nextActionDate = 14;
     colIdx.summary = 15;
+    colIdx.leadType = 16;
   }
 
   const parsed: ParsedExcelLeadRow[] = [];
@@ -418,6 +428,18 @@ export async function parseExcelOrCsvFile(
     const interactionOutcome = (colIdx.outcome >= 0 ? row[colIdx.outcome] : row[13])?.trim() || '';
     const nextActionDate = (colIdx.nextActionDate >= 0 ? row[colIdx.nextActionDate] : row[14])?.trim() || '';
     const interactionSummary = (colIdx.summary >= 0 ? row[colIdx.summary] : row[15])?.trim() || '';
+    const rawLeadType = (colIdx.leadType >= 0 ? row[colIdx.leadType] : row[16])?.trim() || '';
+
+    let leadType = 'Meta Ads';
+    if (rawLeadType) {
+      const lt = rawLeadType.toLowerCase();
+      if (lt.includes('meta')) leadType = 'Meta Ads';
+      else if (lt.includes('google')) leadType = 'Google Ads';
+      else if (lt.includes('personal')) leadType = 'Personal reference';
+      else if (lt.includes('reference') || lt.includes('referral')) leadType = 'Reference';
+      else if (lt.includes('buyout') || lt.includes('third')) leadType = 'BuyOut/Third-Party';
+      else leadType = rawLeadType;
+    }
 
     const budget = parseBudgetFromSheet(rawBudget, notes);
     const cleanedPhone = phone.replace(/[^0-9]/g, '').slice(-10);
@@ -441,6 +463,7 @@ export async function parseExcelOrCsvFile(
       interactionOutcome,
       nextActionDate,
       interactionSummary,
+      leadType,
       isDuplicate,
     });
   }

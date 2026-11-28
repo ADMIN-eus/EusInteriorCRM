@@ -200,7 +200,7 @@ export function ExecutiveBriefingModal() {
           <Sparkles className="w-5 h-5 text-gold shrink-0 mt-0.5" />
           <div className="text-xs space-y-1">
             <span className="font-semibold text-ink uppercase tracking-wide font-mono text-[11px] block">
-              Strategic AI Concierge Recommendation
+              Strategic Executive Recommendation
             </span>
             <p className="text-muted-text leading-relaxed">
               3 high-valuation penthouses are currently poised in the Negotiation stage with combined potential of{' '}

@@ -237,8 +237,8 @@ describe('5. Master BOQ V2 & Technical Specification Matrix', () => {
   });
 });
 
-describe('6. 16-Column Excel & Google Sheet Export & Import Matrix', () => {
-  test('validates all 16 standardized column headers in exact required sequence', async () => {
+describe('6. 16/17-Column Excel & Google Sheet Export & Import Matrix', () => {
+  test('validates all standardized column headers including Lead Type in exact sequence', async () => {
     const { EXCEL_LEAD_HEADERS } = await import('@/services/excelService');
     const expectedHeaders = [
       'Lead ID',
@@ -257,13 +257,14 @@ describe('6. 16-Column Excel & Google Sheet Export & Import Matrix', () => {
       'Interaction Outcome',
       'Next Action Date',
       'Interaction Summary',
+      'Lead Type',
     ];
 
-    expect(EXCEL_LEAD_HEADERS.length).toBe(16);
+    expect(EXCEL_LEAD_HEADERS.length).toBe(17);
     expect(Array.from(EXCEL_LEAD_HEADERS)).toEqual(expectedHeaders);
   });
 
-  test('correctly formats lead and follow-up data into all 16 columns', async () => {
+  test('correctly formats lead and follow-up data into all columns including Lead Type', async () => {
     const { formatLeadToExcelRow } = await import('@/services/excelService');
     const mockLead: Lead = {
       id: 'lead-test-101',
@@ -315,7 +316,7 @@ describe('6. 16-Column Excel & Google Sheet Export & Import Matrix', () => {
 
     const row = formatLeadToExcelRow(mockLead, mockFollowUp);
 
-    expect(row.length).toBe(16);
+    expect(row.length).toBe(17);
     expect(row[0]).toBe('EUS-101'); // Lead ID
     expect(row[1]).toBe('2026-11-28'); // Date Received
     expect(row[2]).toBe('Aditi Sharma'); // Client Name
@@ -331,6 +332,7 @@ describe('6. 16-Column Excel & Google Sheet Export & Import Matrix', () => {
     expect(row[13]).toBe('Pending Touchpoint'); // Interaction Outcome
     expect(row[14]).toBe('2026-12-02'); // Next Action Date
     expect(row[15]).toBe('Site measurement and floor plan review with architect.');
+    expect(row[16]).toBe('Google'); // Lead Type
   });
 });
 

@@ -333,9 +333,11 @@ export const useLeadStore = create<LeadState>()(
         set({ isSheetSyncing: true, sheetError: null });
         try {
           const result = await fetchGoogleSheetLive(sheetId);
-          if (result.success && result.leads.length > 0) {
-            get().importSheetLeads(result.leads, { replace: true });
-            useFollowUpStore.getState().importFollowUps(result.followUps, { replace: true });
+          if (result.success) {
+            if (result.leads.length > 0) {
+              get().importSheetLeads(result.leads, { replace: true });
+              useFollowUpStore.getState().importFollowUps(result.followUps, { replace: true });
+            }
             set({
               isSheetSyncing: false,
               lastSheetSync: result.syncTimestamp,

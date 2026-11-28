@@ -1,7 +1,7 @@
 import { Lead, FollowUp, PropertyType, PuneZone, StageId, LeadTemperature } from '@/types';
 import { formatISO } from 'date-fns';
 
-export const DEFAULT_SHEET_ID = '1AcxqO7egu1jXvA7wIfafBZenUEbVUdF4KoSXpUm7qJw';
+export const DEFAULT_SHEET_ID = '1qK4Rq1wY9-o_IL7meMJ6iQLI9pqTOU39BYOc2U0XLMg';
 export const GOOGLE_SHEET_EDIT_URL = `https://docs.google.com/spreadsheets/d/${DEFAULT_SHEET_ID}/edit?usp=sharing`;
 export const WEBHOOK_STORAGE_KEY = 'eus_google_apps_script_webhook_url';
 
@@ -33,6 +33,7 @@ export interface SheetRowPayload {
   outcome?: string;
   nextActionDate?: string;
   summary?: string;
+  leadType?: string;
 }
 
 /**
@@ -264,6 +265,9 @@ export async function fetchGoogleSheetLive(sheetId = DEFAULT_SHEET_ID): Promise<
 
   const headerRow = rows[headerIndex].map((c) => c.toLowerCase().trim());
   const hasPossessionHeader = headerRow.some((c) => c.includes('possession'));
+  const leadTypeColIdx = headerRow.findIndex(
+    (c) => c.includes('lead type') || c.includes('lead source') || c.includes('source')
+  );
 
   const dataRows = rows.slice(headerIndex + 1);
   const leads: Lead[] = [];
@@ -292,6 +296,24 @@ export async function fetchGoogleSheetLive(sheetId = DEFAULT_SHEET_ID): Promise<
     const outcome = (is16Col ? row[13] : row[12])?.trim() || '';
     const nextActionDate = (is16Col ? row[14] : row[13])?.trim() || '';
     const summary = (is16Col ? row[15] : row[14])?.trim() || '';
+
+    // Lead Type / Source (Column 17 or matched header)
+    const rawLeadType = (
+      leadTypeColIdx !== -1 ? row[leadTypeColIdx] : (is16Col && row[16] ? row[16] : '')
+    )?.trim() || '';
+    let leadSource: any = 'Meta Ads';
+    if (rawLeadType) {
+      const ltLower = rawLeadType.toLowerCase();
+      if (ltLower.includes('meta')) leadSource = 'Meta Ads';
+      else if (ltLower.includes('google')) leadSource = 'Google Ads';
+      else if (ltLower.includes('personal')) leadSource = 'Personal reference';
+      else if (ltLower.includes('reference') || ltLower.includes('referral')) leadSource = 'Reference';
+      else if (ltLower.includes('buyout') || ltLower.includes('third')) leadSource = 'BuyOut/Third-Party';
+      else if (ltLower.includes('instagram')) leadSource = 'Instagram';
+      else if (ltLower.includes('walk')) leadSource = 'Walk-in';
+      else if (ltLower.includes('website')) leadSource = 'Website';
+      else leadSource = rawLeadType;
+    }
 
     // Property Type
     let propType: PropertyType = '2 BHK';
@@ -343,7 +365,7 @@ export async function fetchGoogleSheetLive(sheetId = DEFAULT_SHEET_ID): Promise<
       puneZone,
       builderSocietyName: location || 'Pune Residence',
       address: `${location || 'Pune'}, Maharashtra`,
-      source: 'Google',
+      source: leadSource,
       propertyType: propType,
       carpetArea: propType === '1 BHK' ? 680 : propType === '3 BHK' ? 1480 : propType === 'Office' ? 7000 : 980,
       projectType: propType === 'Office' ? 'Commercial / Office' : 'Full Home',
@@ -504,6 +526,7 @@ function doPost(e) {
           if (data.outcome) sheet.getRange(rowIndex, 13 + colOffset).setValue(data.outcome);
           if (data.nextActionDate) sheet.getRange(rowIndex, 14 + colOffset).setValue(data.nextActionDate);
           if (data.summary) sheet.getRange(rowIndex, 15 + colOffset).setValue(data.summary);
+          if (data.leadType) sheet.getRange(rowIndex, 16 + colOffset).setValue(data.leadType);
           sheet.getRange(rowIndex, 10 + colOffset).setValue(Utilities.formatDate(new Date(), "GMT+5:30", "yyyy-MM-dd HH:mm"));
           
           return ContentService.createTextOutput(JSON.stringify({
@@ -533,7 +556,8 @@ function doPost(e) {
       data.followUpStage || "Initial Outreach",
       data.outcome || "Pending",
       data.nextActionDate || "",
-      data.summary || ""
+      data.summary || "",
+      data.leadType || "Meta Ads"
     ];
     
     sheet.appendRow(newRow);

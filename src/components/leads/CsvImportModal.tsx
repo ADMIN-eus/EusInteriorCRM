@@ -118,7 +118,7 @@ export function CsvImportModal({ isOpen, onClose }: CsvImportModalProps) {
         puneZone,
         builderSocietyName: row.location || 'Pune Residence',
         address: `${row.location || 'Pune'}, Maharashtra`,
-        source: 'Excel / Import',
+        source: (row.leadType as any) || 'Meta Ads',
         propertyType: propType,
         carpetArea: propType === '1 BHK' ? 680 : propType === '3 BHK' ? 1480 : propType === 'Office' ? 7000 : 980,
         projectType: propType === 'Office' ? 'Commercial / Office' : 'Full Home',
