@@ -507,6 +507,86 @@ describe('9. Secure Authentication & URL Access Protection', () => {
   });
 });
 
+describe('10. Monthly Lead Analytics & Performance Intelligence Engine', () => {
+  const { computeMonthlyLeadStats } = require('../lib/monthlyLeadStats');
+
+  const mockUsers = [
+    { id: 'u1', name: 'Rahul Upadhyay', role: 'admin' },
+    { id: 'u2', name: 'Satyam Raj', role: 'sales_executive' },
+  ];
+
+  const mockMonthlyLeads = [
+    {
+      id: 'l1',
+      name: 'Client Nov 1',
+      source: 'Meta Ads',
+      stage: 'site_visit_scheduled',
+      temperature: 'hot',
+      budget: 2500000,
+      createdAt: '2026-11-05T10:00:00.000Z',
+      assignedTo: 'u2',
+    },
+    {
+      id: 'l2',
+      name: 'Client Nov 2',
+      source: 'Google Ads',
+      stage: 'booking_token',
+      temperature: 'hot',
+      budget: 3500000,
+      createdAt: '2026-11-12T14:30:00.000Z',
+      assignedTo: 'u2',
+    },
+    {
+      id: 'l3',
+      name: 'Client Oct 1',
+      source: 'Reference',
+      stage: 'booking_token',
+      temperature: 'warm',
+      budget: 4000000,
+      createdAt: '2026-10-18T09:00:00.000Z',
+      assignedTo: 'u1',
+    },
+  ];
+
+  test('groups leads into distinct months and provides chronologically available options', () => {
+    const { availableMonths } = computeMonthlyLeadStats(mockMonthlyLeads, mockUsers);
+    const monthKeys = availableMonths.map((m: any) => m.monthKey);
+    expect(monthKeys).toContain('2026-11');
+    expect(monthKeys).toContain('2026-10');
+  });
+
+  test('computes exact monthly KPIs for November 2026', () => {
+    const { getMonthSummary } = computeMonthlyLeadStats(mockMonthlyLeads, mockUsers);
+    const nov = getMonthSummary('2026-11');
+
+    expect(nov.totalLeads).toBe(2);
+    expect(nov.totalValue).toBe(6000000); // 25L + 35L
+    expect(nov.avgBudget).toBe(3000000);
+    expect(nov.hotCount).toBe(2);
+    expect(nov.siteVisitsCount).toBe(1);
+    expect(nov.bookingsCount).toBe(1);
+    expect(nov.conversionRate).toBe(50); // 1 out of 2
+    expect(nov.wonValue).toBe(3500000);
+  });
+
+  test('breaks down monthly statistics by ad source and salesperson', () => {
+    const { getMonthSummary } = computeMonthlyLeadStats(mockMonthlyLeads, mockUsers);
+    const nov = getMonthSummary('2026-11');
+
+    expect(nov.sources.length).toBe(2); // Meta Ads, Google Ads
+    const metaSource = nov.sources.find((s: any) => s.source === 'Meta Ads');
+    expect(metaSource).toBeDefined();
+    expect(metaSource.leads).toBe(1);
+    expect(metaSource.siteVisits).toBe(1);
+
+    const satyam = nov.salespeople.find((p: any) => p.userId === 'u2');
+    expect(satyam).toBeDefined();
+    expect(satyam.leadsAssigned).toBe(2);
+    expect(satyam.bookings).toBe(1);
+  });
+});
+
+
 
 
 
