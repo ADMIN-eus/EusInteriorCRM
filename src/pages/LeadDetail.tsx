@@ -61,6 +61,17 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatISO, addDays } from 'date-fns';
 
+const BUDGET_PRESETS = [
+  { label: '₹15L', value: 1500000 },
+  { label: '₹25L', value: 2500000 },
+  { label: '₹35L', value: 3500000 },
+  { label: '₹50L', value: 5000000 },
+  { label: '₹75L', value: 7500000 },
+  { label: '₹1Cr', value: 10000000 },
+  { label: '₹1.5Cr', value: 15000000 },
+  { label: '₹2.5Cr+', value: 25000000 },
+];
+
 export function LeadDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -87,6 +98,8 @@ export function LeadDetail() {
   const [isBoqModalOpen, setIsBoqModalOpen] = useState(false);
   const [isRemarkModalOpen, setIsRemarkModalOpen] = useState(false);
   const [isSiteVisitModalOpen, setIsSiteVisitModalOpen] = useState(false);
+  const [isEditPriceModalOpen, setIsEditPriceModalOpen] = useState(false);
+  const [manualPriceInput, setManualPriceInput] = useState('');
 
   // Timeline Search & Filter state
   const [timelineSearch, setTimelineSearch] = useState('');
@@ -153,6 +166,38 @@ export function LeadDetail() {
   const daysInactive = daysSince(lead.lastActivityAt);
   const isStale = daysInactive >= 3 && lead.stage !== 'lost' && lead.stage !== 'post_handover';
   const nextStageId = getNextStage(lead.stage);
+
+  const openEditPriceModal = () => {
+    setManualPriceInput(String(lead.budget || 0));
+    setIsEditPriceModalOpen(true);
+  };
+
+  const handleSavePrice = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lead) return;
+    const cleanNum = parseInt(manualPriceInput.replace(/\D/g, ''), 10) || 0;
+    if (cleanNum <= 0) {
+      toast.error('Please enter a valid amount greater than ₹0');
+      return;
+    }
+    const previousBudget = lead.budget;
+    updateLead(
+      lead.id,
+      {
+        budget: cleanNum,
+        expectedValue: cleanNum,
+      },
+      currentUser?.name || 'User'
+    );
+    addActivity(lead.id, {
+      type: 'note',
+      userId: currentUser.id,
+      userName: currentUser.name,
+      remark: `Mandate valuation updated from ${formatINR(previousBudget, false, currency)} to ${formatINR(cleanNum, false, currency)} (Manual price update)`,
+    });
+    toast.success(`Valuation updated to ${formatINR(cleanNum, false, currency)}`);
+    setIsEditPriceModalOpen(false);
+  };
 
   // Quick Actions Handlers
   const handleQuickAddNote = (e: React.FormEvent) => {
@@ -313,12 +358,30 @@ export function LeadDetail() {
           </div>
 
           <div className="flex flex-col md:items-end justify-center">
-            <span className="text-[10px] uppercase font-mono tracking-wider text-muted-text">
-              Mandate Valuation
-            </span>
-            <span className="font-serif text-2xl sm:text-3xl font-bold text-gold-gradient tabular-nums">
-              {formatINR(lead.budget, true, currency)}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-text">
+                Mandate Valuation
+              </span>
+              <button
+                type="button"
+                onClick={openEditPriceModal}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-gold hover:text-gold-light transition-colors px-1.5 py-0.5 rounded hover:bg-gold/10"
+                title="Edit price / budget manually"
+              >
+                <Edit2 className="w-3 h-3" />
+                <span>Edit</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={openEditPriceModal}
+              className="text-left md:text-right group focus:outline-none"
+              title="Click to edit manual amount"
+            >
+              <span className="font-serif text-2xl sm:text-3xl font-bold text-gold-gradient tabular-nums group-hover:underline">
+                {formatINR(lead.budget, true, currency)}
+              </span>
+            </button>
             <span className="text-xs text-status-sage font-mono mt-0.5">
               Win Probability: <strong>{lead.winProbability}%</strong>
             </span>
@@ -1366,6 +1429,101 @@ export function LeadDetail() {
         isOpen={isSiteVisitModalOpen}
         onClose={() => setIsSiteVisitModalOpen(false)}
       />
+
+      {/* Manual Price / Budget Editor Modal */}
+      {isEditPriceModalOpen && (
+        <div className="fixed inset-0 z-50 bg-ink/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-surface rounded-card border border-border max-w-md w-full p-6 shadow-xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-2 border-b border-border">
+              <div>
+                <h3 className="font-serif font-bold text-lg text-ink">Update Mandate Price / Budget</h3>
+                <p className="text-xs text-muted-text">Enter any manual valuation or choose a quick preset</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEditPriceModalOpen(false)}
+                className="text-muted-text hover:text-ink text-sm p-1 rounded"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePrice} className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-text">
+                    Manual Amount (₹)
+                  </label>
+                  <span className="text-xs font-mono font-bold text-gold">
+                    ₹{((parseInt(manualPriceInput.replace(/\D/g, ''), 10) || 0) / 100000).toFixed(2)} Lakhs
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-gold">₹</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoFocus
+                    value={manualPriceInput}
+                    onChange={(e) => {
+                      const numericOnly = e.target.value.replace(/\D/g, '');
+                      setManualPriceInput(numericOnly);
+                    }}
+                    placeholder="Enter manual amount (e.g. 2850000)"
+                    className="w-full h-11 pl-8 pr-20 rounded-input border border-border bg-surface-subtle text-sm font-mono font-bold text-ink focus:border-gold focus:outline-none"
+                  />
+                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-text">
+                    INR
+                  </span>
+                </div>
+              </div>
+
+              {/* Quick Presets */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-text">
+                  Quick Presets
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {BUDGET_PRESETS.map((p) => {
+                    const currentNum = parseInt(manualPriceInput.replace(/\D/g, ''), 10) || 0;
+                    const isSelected = currentNum === p.value;
+                    return (
+                      <button
+                        type="button"
+                        key={p.value}
+                        onClick={() => setManualPriceInput(String(p.value))}
+                        className={cn(
+                          'py-1.5 px-2 rounded-chip text-xs font-medium border text-center transition-all',
+                          isSelected
+                            ? 'bg-ink text-gold border-gold font-bold shadow-xs'
+                            : 'bg-surface border-border text-muted-text hover:text-ink hover:border-gold/50'
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsEditPriceModalOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" size="sm">
+                  Save Price
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

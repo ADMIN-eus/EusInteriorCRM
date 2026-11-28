@@ -71,10 +71,27 @@ export function QuickAddModal() {
   const [carpetArea, setCarpetArea] = useState('2200');
   const [projectType, setProjectType] = useState<ProjectType>('Full Home');
   const [budget, setBudget] = useState(4500000);
+  const [manualBudgetInput, setManualBudgetInput] = useState('4500000');
   const [temperature, setTemperature] = useState<LeadTemperature>('hot');
   const [assignedTo, setAssignedTo] = useState(currentUser.id);
   const [stylePreference, setStylePreference] = useState('Modern Minimalist');
   const [notes, setNotes] = useState('');
+
+  const handleManualBudgetChange = (valStr: string) => {
+    setManualBudgetInput(valStr);
+    const cleaned = valStr.replace(/[^0-9]/g, '');
+    const num = parseInt(cleaned, 10);
+    if (!isNaN(num) && num >= 0) {
+      setBudget(num);
+    } else if (cleaned === '') {
+      setBudget(0);
+    }
+  };
+
+  const handlePresetBudget = (val: number) => {
+    setBudget(val);
+    setManualBudgetInput(val.toString());
+  };
 
   if (!quickAddModalOpen) return null;
 
@@ -86,6 +103,8 @@ export function QuickAddModal() {
     setEmail('');
     setLocality('');
     setNotes('');
+    setBudget(4500000);
+    setManualBudgetInput('4500000');
     setStep(1);
     setMode('quick');
   };
@@ -248,21 +267,44 @@ export function QuickAddModal() {
                   </div>
                 </div>
 
-                {/* Quick Budget selector */}
+                {/* Mandate Price / Budget with Manual Amount Input */}
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
-                    Estimated Budget: ₹{(budget / 100000).toFixed(1)}L
-                  </label>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-text">
+                      Mandate Price / Budget (₹)
+                    </label>
+                    <span className="text-xs font-mono font-bold text-gold">
+                      ₹{(budget / 100000).toFixed(2)} Lakhs
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gold">₹</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={manualBudgetInput}
+                      onChange={(e) => handleManualBudgetChange(e.target.value)}
+                      placeholder="Enter manual amount in ₹ (e.g. 2500000)"
+                      className="w-full h-10 pl-7 pr-20 rounded-input border border-border bg-surface text-xs font-mono font-bold text-ink focus:border-gold focus:outline-none"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10.5px] font-mono text-muted-text">
+                      INR (₹)
+                    </span>
+                  </div>
+
+                  {/* Preset Quick Chips */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[10px] text-muted-text font-mono mr-1">Presets:</span>
                     {BUDGET_PRESETS.map((p) => (
                       <button
                         type="button"
                         key={p.value}
-                        onClick={() => setBudget(p.value)}
+                        onClick={() => handlePresetBudget(p.value)}
                         className={cn(
-                          'px-3 py-1.5 rounded-chip text-xs font-medium border transition-colors',
+                          'px-2.5 py-1 rounded-chip text-xs font-medium border transition-colors',
                           budget === p.value
-                            ? 'bg-ink text-background border-ink'
+                            ? 'bg-ink text-gold border-gold font-bold shadow-xs'
                             : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
                         )}
                       >
@@ -432,23 +474,68 @@ export function QuickAddModal() {
                       value={stylePreference}
                       onChange={(e) => setStylePreference(e.target.value)}
                     />
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
-                        Budget Range: ₹{(budget / 100000).toFixed(1)} Lakhs
-                      </label>
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-text">
+                          Mandate Budget / Price (₹)
+                        </label>
+                        <span className="text-xs font-mono font-bold text-gold">
+                          ₹{(budget / 100000).toFixed(2)} Lakhs
+                        </span>
+                      </div>
+
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gold">₹</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={manualBudgetInput}
+                          onChange={(e) => handleManualBudgetChange(e.target.value)}
+                          placeholder="Enter manual amount in ₹ (e.g. 2500000)"
+                          className="w-full h-10 pl-7 pr-20 rounded-input border border-border bg-surface text-xs font-mono font-bold text-ink focus:border-gold focus:outline-none"
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10.5px] font-mono text-muted-text">
+                          INR (₹)
+                        </span>
+                      </div>
+
                       <input
                         type="range"
-                        min="1000000"
+                        min="500000"
                         max="30000000"
-                        step="500000"
+                        step="100000"
                         value={budget}
-                        onChange={(e) => setBudget(Number(e.target.value))}
-                        className="w-full accent-bronze cursor-pointer"
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setBudget(val);
+                          setManualBudgetInput(val.toString());
+                        }}
+                        className="w-full accent-gold cursor-pointer"
                       />
-                      <div className="flex justify-between text-[10px] text-muted-text">
-                        <span>₹10L</span>
-                        <span>₹1.5Cr</span>
+                      <div className="flex justify-between text-[10px] text-muted-text font-mono">
+                        <span>₹5L</span>
+                        <span>₹1Cr</span>
                         <span>₹3Cr+</span>
+                      </div>
+
+                      {/* Presets in Step 3 */}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="text-[10px] text-muted-text font-mono mr-1">Presets:</span>
+                        {BUDGET_PRESETS.map((p) => (
+                          <button
+                            type="button"
+                            key={p.value}
+                            onClick={() => handlePresetBudget(p.value)}
+                            className={cn(
+                              'px-2.5 py-1 rounded-chip text-xs font-medium border transition-colors',
+                              budget === p.value
+                                ? 'bg-ink text-gold border-gold font-bold shadow-xs'
+                                : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
+                            )}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
                     <div className="flex flex-col gap-1.5">

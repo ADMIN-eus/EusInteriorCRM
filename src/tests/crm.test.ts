@@ -586,6 +586,33 @@ describe('10. Monthly Lead Analytics & Performance Intelligence Engine', () => {
   });
 });
 
+describe('16. Manual Lead Price & Valuation Support', () => {
+  test('supports arbitrary custom manual budget input with exact numeric precision', () => {
+    const rawManualInputs = ['2750000', '1850000', '12500000', '4325500'];
+    const parsedValues = rawManualInputs.map((val) => parseInt(val.replace(/\D/g, ''), 10));
+
+    expect(parsedValues[0]).toBe(2750000); // 27.5L
+    expect(parsedValues[1]).toBe(1850000); // 18.5L
+    expect(parsedValues[2]).toBe(12500000); // 1.25Cr
+    expect(parsedValues[3]).toBe(4325500); // 43.255L
+  });
+
+  test('correctly calculates lead score and valuation tier with custom manual amount', () => {
+    const customLead: Partial<Lead> = {
+      budget: 8250000, // ₹82.5 Lakhs manual entry
+      carpetArea: 3000,
+      propertyType: 'Villa',
+      stage: 'site_visit_done',
+      source: 'Personal reference',
+    };
+
+    const score = calculateLeadScore(customLead);
+    expect(score.totalScore).toBeGreaterThanOrEqual(80);
+    expect(score.tier).toBe('A+ Ultra-VIP');
+  });
+});
+
+
 
 
 
