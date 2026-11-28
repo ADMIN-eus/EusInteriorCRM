@@ -237,3 +237,101 @@ describe('5. Master BOQ V2 & Technical Specification Matrix', () => {
   });
 });
 
+describe('6. 16-Column Excel & Google Sheet Export & Import Matrix', () => {
+  test('validates all 16 standardized column headers in exact required sequence', async () => {
+    const { EXCEL_LEAD_HEADERS } = await import('@/services/excelService');
+    const expectedHeaders = [
+      'Lead ID',
+      'Date Received',
+      'Client Name',
+      'Phone Number',
+      'Project Type',
+      'Possession',
+      'Location/Address',
+      'Budget Range',
+      'Priority',
+      'Status',
+      'Last Updated',
+      'Notes',
+      'Follow-up Stage',
+      'Interaction Outcome',
+      'Next Action Date',
+      'Interaction Summary',
+    ];
+
+    expect(EXCEL_LEAD_HEADERS.length).toBe(16);
+    expect(Array.from(EXCEL_LEAD_HEADERS)).toEqual(expectedHeaders);
+  });
+
+  test('correctly formats lead and follow-up data into all 16 columns', async () => {
+    const { formatLeadToExcelRow } = await import('@/services/excelService');
+    const mockLead: Lead = {
+      id: 'lead-test-101',
+      leadCode: 'EUS-101',
+      name: 'Aditi Sharma',
+      phone: '+91 98220 11223',
+      email: 'aditi@client.in',
+      city: 'Pune',
+      locality: 'Baner',
+      puneZone: 'West Pune (Baner/Hinjewadi)',
+      builderSocietyName: 'Rohan Leher',
+      address: 'Baner, Pune, Maharashtra',
+      source: 'Google',
+      propertyType: '3 BHK',
+      carpetArea: 1450,
+      projectType: 'Full Home',
+      budget: 2800000,
+      expectedPossessionDate: '2027-02-15',
+      stylePreference: ['Modern Luxury'],
+      temperature: 'hot',
+      stage: 'site_visit_scheduled',
+      phase: 'design',
+      assignedTo: 'user-1',
+      createdAt: '2026-11-28T10:00:00Z',
+      updatedAt: '2026-11-28T12:30:00Z',
+      lastActivityAt: '2026-11-28T12:30:00Z',
+      expectedValue: 2800000,
+      winProbability: 75,
+      tags: ['Google', 'Baner'],
+      requirementsNotes: 'Turnkey 3BHK interior with open kitchen and veneer finish.',
+      siteVisitDate: '2026-12-02',
+    };
+
+    const mockFollowUp = {
+      id: 'fu-1',
+      leadId: 'lead-test-101',
+      leadName: 'Aditi Sharma',
+      leadPhone: '+91 98220 11223',
+      type: 'site_visit' as const,
+      dueDate: '2026-12-02',
+      time: '14:00',
+      note: 'Site measurement and floor plan review with architect.',
+      status: 'pending' as const,
+      assignedTo: 'user-1',
+      puneZone: 'West Pune (Baner/Hinjewadi)' as const,
+      societyName: 'Rohan Leher',
+      priority: 'urgent' as const,
+    };
+
+    const row = formatLeadToExcelRow(mockLead, mockFollowUp);
+
+    expect(row.length).toBe(16);
+    expect(row[0]).toBe('EUS-101'); // Lead ID
+    expect(row[1]).toBe('2026-11-28'); // Date Received
+    expect(row[2]).toBe('Aditi Sharma'); // Client Name
+    expect(row[3]).toBe('+91 98220 11223'); // Phone Number
+    expect(row[4]).toBe('3 BHK Full Home'); // Project Type
+    expect(row[5]).toBe('2027-02-15'); // Possession
+    expect(row[6]).toBe('Baner'); // Location/Address
+    expect(row[7]).toBe('28.0 Lakhs'); // Budget Range
+    expect(row[8]).toBe('High'); // Priority
+    expect(row[9]).toBe('Site Visit Scheduled'); // Status
+    expect(row[11]).toBe('Turnkey 3BHK interior with open kitchen and veneer finish.'); // Notes
+    expect(row[12]).toBe('Site Visit / Measurement'); // Follow-up Stage
+    expect(row[13]).toBe('Pending Touchpoint'); // Interaction Outcome
+    expect(row[14]).toBe('2026-12-02'); // Next Action Date
+    expect(row[15]).toBe('Site measurement and floor plan review with architect.'); // Interaction Summary
+  });
+});
+
+

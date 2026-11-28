@@ -22,6 +22,7 @@ export interface SheetRowPayload {
   clientName: string;
   phone: string;
   projectType: string;
+  possession?: string;
   location: string;
   budget: string;
   priority: string;
@@ -261,6 +262,9 @@ export async function fetchGoogleSheetLive(sheetId = DEFAULT_SHEET_ID): Promise<
     throw new Error('Could not identify the header row containing "Lead ID" in the Google Sheet.');
   }
 
+  const headerRow = rows[headerIndex].map((c) => c.toLowerCase().trim());
+  const hasPossessionHeader = headerRow.some((c) => c.includes('possession'));
+
   const dataRows = rows.slice(headerIndex + 1);
   const leads: Lead[] = [];
   const followUps: FollowUp[] = [];
@@ -272,20 +276,22 @@ export async function fetchGoogleSheetLive(sheetId = DEFAULT_SHEET_ID): Promise<
     const clientName = row[2]?.trim();
     if (!clientName && (!row[0] || !row[0].trim())) return;
 
+    const is16Col = hasPossessionHeader || row.length >= 16;
     const dateReceived = row[1]?.trim() || formatISO(now, { representation: 'date' });
     const finalClientName = clientName || `Client ${rawId}`;
     const rawPhone = row[3]?.trim() || '';
     const rawProjectType = row[4]?.trim() || '2BHK Interior';
-    const location = row[5]?.trim() || 'Pune';
-    const budgetRaw = row[6]?.trim() || '';
-    const priority = row[7]?.trim() || 'Medium';
-    const status = row[8]?.trim() || 'New Lead';
-    const lastUpdated = row[9]?.trim() || '';
-    const notes = row[10]?.trim() || '';
-    const followUpStage = row[11]?.trim() || '';
-    const outcome = row[12]?.trim() || '';
-    const nextActionDate = row[13]?.trim() || '';
-    const summary = row[14]?.trim() || '';
+    const possession = is16Col ? (row[5]?.trim() || '') : '';
+    const location = (is16Col ? row[6] : row[5])?.trim() || 'Pune';
+    const budgetRaw = (is16Col ? row[7] : row[6])?.trim() || '';
+    const priority = (is16Col ? row[8] : row[7])?.trim() || 'Medium';
+    const status = (is16Col ? row[9] : row[8])?.trim() || 'New Lead';
+    const lastUpdated = (is16Col ? row[10] : row[9])?.trim() || '';
+    const notes = (is16Col ? row[11] : row[10])?.trim() || '';
+    const followUpStage = (is16Col ? row[12] : row[11])?.trim() || '';
+    const outcome = (is16Col ? row[13] : row[12])?.trim() || '';
+    const nextActionDate = (is16Col ? row[14] : row[13])?.trim() || '';
+    const summary = (is16Col ? row[15] : row[14])?.trim() || '';
 
     // Property Type
     let propType: PropertyType = '2 BHK';
@@ -342,7 +348,7 @@ export async function fetchGoogleSheetLive(sheetId = DEFAULT_SHEET_ID): Promise<
       carpetArea: propType === '1 BHK' ? 680 : propType === '3 BHK' ? 1480 : propType === 'Office' ? 7000 : 980,
       projectType: propType === 'Office' ? 'Commercial / Office' : 'Full Home',
       budget,
-      expectedPossessionDate: '2026-12-15',
+      expectedPossessionDate: possession || '2026-12-15',
       stylePreference: ['Modern', 'Warm Minimal', 'Contemporary'],
       temperature: temp,
       stage,
@@ -471,19 +477,34 @@ function doPost(e) {
     // Check if updating an existing row by Lead ID
     if (data.action === "update" && data.leadId) {
       var rows = sheet.getDataRange().getValues();
-      for (var i = 2; i < rows.length; i++) { // Skip title & headers (0, 1, 2)
+      var headerRowIdx = 0;
+      for (var r = 0; r < Math.min(rows.length, 5); r++) {
+        for (var c = 0; c < rows[r].length; c++) {
+          if (String(rows[r][c]).toLowerCase().indexOf("lead id") !== -1) {
+            headerRowIdx = r;
+            break;
+          }
+        }
+      }
+
+      var headers = rows[headerRowIdx].map(function(h) { return String(h).toLowerCase().trim(); });
+      var hasPossession = headers.some(function(h) { return h.indexOf("possession") !== -1; });
+      var colOffset = hasPossession ? 1 : 0;
+
+      for (var i = headerRowIdx + 1; i < rows.length; i++) {
         var rowLeadId = String(rows[i][0]).trim();
-        var targetLeadId = String(data.leadId).replace("EUS-GS-", "").trim();
+        var targetLeadId = String(data.leadId).replace("EUS-GS-", "").replace("EUS-", "").trim();
         
         if (rowLeadId === targetLeadId || rowLeadId === String(data.leadId).trim()) {
           var rowIndex = i + 1; // 1-indexed
-          if (data.status) sheet.getRange(rowIndex, 9).setValue(data.status);
-          if (data.notes) sheet.getRange(rowIndex, 11).setValue(data.notes);
-          if (data.followUpStage) sheet.getRange(rowIndex, 12).setValue(data.followUpStage);
-          if (data.outcome) sheet.getRange(rowIndex, 13).setValue(data.outcome);
-          if (data.nextActionDate) sheet.getRange(rowIndex, 14).setValue(data.nextActionDate);
-          if (data.summary) sheet.getRange(rowIndex, 15).setValue(data.summary);
-          sheet.getRange(rowIndex, 10).setValue(Utilities.formatDate(new Date(), "GMT+5:30", "yyyy-MM-dd HH:mm"));
+          if (hasPossession && data.possession) sheet.getRange(rowIndex, 6).setValue(data.possession);
+          if (data.status) sheet.getRange(rowIndex, 9 + colOffset).setValue(data.status);
+          if (data.notes) sheet.getRange(rowIndex, 11 + colOffset).setValue(data.notes);
+          if (data.followUpStage) sheet.getRange(rowIndex, 12 + colOffset).setValue(data.followUpStage);
+          if (data.outcome) sheet.getRange(rowIndex, 13 + colOffset).setValue(data.outcome);
+          if (data.nextActionDate) sheet.getRange(rowIndex, 14 + colOffset).setValue(data.nextActionDate);
+          if (data.summary) sheet.getRange(rowIndex, 15 + colOffset).setValue(data.summary);
+          sheet.getRange(rowIndex, 10 + colOffset).setValue(Utilities.formatDate(new Date(), "GMT+5:30", "yyyy-MM-dd HH:mm"));
           
           return ContentService.createTextOutput(JSON.stringify({
             status: "success",
@@ -502,6 +523,7 @@ function doPost(e) {
       data.clientName || "",
       data.phone || "",
       data.projectType || "2BHK Interior",
+      data.possession || "",
       data.location || "Pune",
       data.budget || "",
       data.priority || "Medium",
@@ -541,7 +563,7 @@ function doGet(e) {
 }
 
 /**
- * Exports current leads into Google Sheet CSV format with matching 15 columns
+ * Exports current leads into Google Sheet CSV format with matching 16 columns
  */
 export function exportToGoogleSheetCSV(leads: Lead[], followUps: FollowUp[]): string {
   const header = [
@@ -550,6 +572,7 @@ export function exportToGoogleSheetCSV(leads: Lead[], followUps: FollowUp[]): st
     'Client Name',
     'Phone Number',
     'Project Type',
+    'Possession',
     'Location/Address',
     'Budget Range',
     'Priority',
@@ -563,8 +586,8 @@ export function exportToGoogleSheetCSV(leads: Lead[], followUps: FollowUp[]): st
   ];
 
   const lines = [
-    'INTERIOR DESIGN LEAD TRACKER & PIPELINE,,,,,,,,,,,,,,',
-    '"Client Interactions, Lead Status & Pipeline Management",,,,,,,,,,,,,,',
+    'INTERIOR DESIGN LEAD TRACKER & PIPELINE,,,,,,,,,,,,,,,',
+    '"Client Interactions, Lead Status & Pipeline Management",,,,,,,,,,,,,,,',
     header.join(','),
   ];
 
@@ -591,6 +614,7 @@ export function exportToGoogleSheetCSV(leads: Lead[], followUps: FollowUp[]): st
       `"${lead.name}"`,
       `"${cleanPhone}"`,
       `"${lead.propertyType} Interior"`,
+      `"${lead.expectedPossessionDate || ''}"`,
       `"${lead.locality}"`,
       `"${budgetStr}"`,
       `"${priorityStr}"`,

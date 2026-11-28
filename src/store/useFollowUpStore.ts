@@ -4,6 +4,9 @@ import { FollowUp, FollowUpStatus, StageId } from '@/types';
 import { SEED_FOLLOWUPS } from '@/data/seed';
 import { formatISO } from 'date-fns';
 import { pushFollowUpToSupabase } from '@/services/supabaseService';
+import { pushUpdateToGoogleSheet } from '@/services/googleSheetService';
+import { useLeadStore } from '@/store/useLeadStore';
+import { getStageConfig } from '@/lib/pipeline';
 
 export interface CompleteFollowUpData {
   completedBy: string;          // userId
@@ -49,6 +52,29 @@ export const useFollowUpStore = create<FollowUpState>()(
           followUps: [newFu, ...state.followUps],
         }));
         pushFollowUpToSupabase(newFu).catch(() => {});
+
+        // Background sync to Google Sheet / Excel
+        const lead = useLeadStore.getState().getLeadById(data.leadId);
+        if (lead) {
+          pushUpdateToGoogleSheet({
+            action: 'update',
+            leadId: lead.leadCode,
+            clientName: lead.name,
+            phone: lead.phone,
+            projectType: lead.propertyType,
+            possession: lead.expectedPossessionDate,
+            location: lead.locality,
+            budget: `${(lead.budget / 100000).toFixed(1)} Lakhs`,
+            priority: lead.temperature === 'hot' ? 'High' : 'Medium',
+            status: getStageConfig(lead.stage).name,
+            notes: lead.requirementsNotes,
+            followUpStage: data.type === 'site_visit' ? 'Site Visit / Measurement' : data.type === 'quote_followup' ? 'Quotation Follow-up' : 'Call Follow-up',
+            outcome: 'Scheduled',
+            nextActionDate: data.dueDate,
+            summary: data.note || 'Follow-up scheduled',
+          }).catch(() => {});
+        }
+
         return newFu;
       },
 
@@ -71,7 +97,29 @@ export const useFollowUpStore = create<FollowUpState>()(
           }),
         }));
         const updated = get().followUps.find((f) => f.id === id);
-        if (updated) pushFollowUpToSupabase(updated).catch(() => {});
+        if (updated) {
+          pushFollowUpToSupabase(updated).catch(() => {});
+          const lead = useLeadStore.getState().getLeadById(updated.leadId);
+          if (lead) {
+            pushUpdateToGoogleSheet({
+              action: 'update',
+              leadId: lead.leadCode,
+              clientName: lead.name,
+              phone: lead.phone,
+              projectType: lead.propertyType,
+              possession: lead.expectedPossessionDate,
+              location: lead.locality,
+              budget: `${(lead.budget / 100000).toFixed(1)} Lakhs`,
+              priority: lead.temperature === 'hot' ? 'High' : 'Medium',
+              status: getStageConfig(data?.stageAtCompletion || lead.stage).name,
+              notes: lead.requirementsNotes,
+              followUpStage: updated.type === 'site_visit' ? 'Site Visit / Measurement' : 'Client Touchpoint',
+              outcome: data?.outcomeSummary || 'Completed',
+              nextActionDate: '',
+              summary: data?.outcomeSummary || updated.note || 'Interaction completed',
+            }).catch(() => {});
+          }
+        }
       },
 
       rescheduleFollowUp: (id, newDate, newTime, reason) => {
@@ -89,7 +137,29 @@ export const useFollowUpStore = create<FollowUpState>()(
           }),
         }));
         const updated = get().followUps.find((f) => f.id === id);
-        if (updated) pushFollowUpToSupabase(updated).catch(() => {});
+        if (updated) {
+          pushFollowUpToSupabase(updated).catch(() => {});
+          const lead = useLeadStore.getState().getLeadById(updated.leadId);
+          if (lead) {
+            pushUpdateToGoogleSheet({
+              action: 'update',
+              leadId: lead.leadCode,
+              clientName: lead.name,
+              phone: lead.phone,
+              projectType: lead.propertyType,
+              possession: lead.expectedPossessionDate,
+              location: lead.locality,
+              budget: `${(lead.budget / 100000).toFixed(1)} Lakhs`,
+              priority: lead.temperature === 'hot' ? 'High' : 'Medium',
+              status: getStageConfig(lead.stage).name,
+              notes: lead.requirementsNotes,
+              followUpStage: 'Rescheduled Touchpoint',
+              outcome: reason || 'Rescheduled',
+              nextActionDate: newDate,
+              summary: reason ? `Rescheduled to ${newDate}: ${reason}` : `Rescheduled to ${newDate}`,
+            }).catch(() => {});
+          }
+        }
       },
 
       deleteFollowUp: (id) => {

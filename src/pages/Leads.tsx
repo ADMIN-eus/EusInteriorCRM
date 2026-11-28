@@ -1,12 +1,14 @@
 import React, { useState, useMemo, useCallback, useDeferredValue } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLeadStore } from '@/store/useLeadStore';
+import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUiStore, CurrencyCode } from '@/store/useUiStore';
 import { usePermission } from '@/hooks/usePermission';
 import { Lead, StageId, LeadTemperature, LeadSource, PipelinePhase, User } from '@/types';
 import { STAGES, PIPELINE_PHASES, getStageConfig } from '@/lib/pipeline';
 import { formatCurrency, daysSince } from '@/lib/utils';
+import { exportLeadsToExcel, exportLeadsToCsv } from '@/services/excelService';
 import { MonogramAvatar } from '@/components/leads/MonogramAvatar';
 import { TemperatureBadge, StageBadge } from '@/components/leads/StageBadges';
 import { PipelineRibbon } from '@/components/leads/PipelineRibbon';
@@ -100,15 +102,14 @@ const LeadTableRow = React.memo(function LeadTableRow({
               </span>
               {lead.latestInterestLevel && (
                 <span
-                  className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full font-bold border ${
-                    lead.latestInterestLevel === 'ready_to_close'
-                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                      : lead.latestInterestLevel === 'high'
+                  className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full font-bold border ${lead.latestInterestLevel === 'ready_to_close'
+                    ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                    : lead.latestInterestLevel === 'high'
                       ? 'bg-gold/15 text-gold border-gold/30'
                       : lead.latestInterestLevel === 'medium'
-                      ? 'bg-sky-500/15 text-sky-400 border-sky-500/30'
-                      : 'bg-status-clay/15 text-status-clay border-status-clay/30'
-                  }`}
+                        ? 'bg-sky-500/15 text-sky-400 border-sky-500/30'
+                        : 'bg-status-clay/15 text-status-clay border-status-clay/30'
+                    }`}
                 >
                   ● {lead.latestInterestLevel.replace('_', ' ')}
                 </span>
@@ -199,6 +200,7 @@ export function Leads() {
     deleteLeads,
     clearAllLeads,
   } = useLeadStore();
+  const { followUps } = useFollowUpStore();
   const { currentUser, users } = useAuthStore();
   const {
     leadsViewMode,
@@ -294,57 +296,25 @@ export function Leads() {
     navigate(`/leads/${id}`);
   }, [navigate]);
 
-  // Client-side CSV export
-  const exportToCSV = () => {
+  // Excel (.xlsx) export with all 16 columns
+  const handleExportExcel = useCallback(() => {
     const leadsToExport = selectedLeadIds.length > 0
       ? leads.filter((l) => selectedLeadIds.includes(l.id))
       : filteredLeads;
 
-    const headers = [
-      'Lead Code',
-      'Name',
-      'Phone',
-      'Email',
-      'City',
-      'Locality',
-      'Property Type',
-      'Budget (INR)',
-      'Stage',
-      'Phase',
-      'Temperature',
-      'Source',
-      'Assigned To',
-      'Created Date',
-    ];
+    exportLeadsToExcel(leadsToExport, followUps);
+    toast.success(`Exported ${leadsToExport.length} leads to Excel (.xlsx) with 16 columns.`);
+  }, [selectedLeadIds, leads, filteredLeads, followUps]);
 
-    const rows = leadsToExport.map((l) => [
-      l.leadCode,
-      `"${l.name}"`,
-      l.phone,
-      l.email,
-      l.city,
-      `"${l.locality}"`,
-      l.propertyType,
-      l.budget,
-      getStageConfig(l.stage).name,
-      l.phase,
-      l.temperature,
-      l.source,
-      users.find((u) => u.id === l.assignedTo)?.name || 'Unassigned',
-      l.createdAt.split('T')[0],
-    ]);
+  // CSV export with all 16 columns
+  const handleExportCSV = useCallback(() => {
+    const leadsToExport = selectedLeadIds.length > 0
+      ? leads.filter((l) => selectedLeadIds.includes(l.id))
+      : filteredLeads;
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `EUS_Interior_Pipeline_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    toast.success(`Exported ${leadsToExport.length} leads to CSV.`);
-  };
+    exportLeadsToCsv(leadsToExport, followUps);
+    toast.success(`Exported ${leadsToExport.length} leads to CSV with 16 columns.`);
+  }, [selectedLeadIds, leads, filteredLeads, followUps]);
 
   const handleClearAllLeads = useCallback(() => {
     if (confirm('Are you sure you want to remove ALL leads from the system? This action cannot be undone.')) {
@@ -433,21 +403,30 @@ export function Leads() {
           </div>
 
           <button
-            onClick={exportToCSV}
+            onClick={handleExportExcel}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold transition-all shadow-xs"
+            title="Export leads to Excel (.xlsx) with 16 columns"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Excel (.xlsx)</span>
+          </button>
+
+          <button
+            onClick={handleExportCSV}
             className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-border hover:border-gold/40 bg-surface text-xs font-medium text-ink transition-colors shadow-sm"
-            title="Export CSV"
+            title="Export leads to CSV with 16 columns"
           >
             <Download className="w-3.5 h-3.5 text-gold" />
-            <span className="hidden sm:inline">Export</span>
+            <span className="hidden sm:inline">CSV</span>
           </button>
 
           <button
             onClick={() => setIsCsvImportOpen(true)}
             className="flex items-center gap-1.5 px-3 py-2 rounded-input border border-border hover:border-gold/40 bg-surface text-xs font-medium text-ink transition-colors shadow-sm"
-            title="Import Leads from CSV / Excel"
+            title="Import Leads from Excel (.xlsx) or CSV"
           >
             <Upload className="w-3.5 h-3.5 text-gold" />
-            <span className="hidden sm:inline">Import CSV</span>
+            <span className="hidden sm:inline">Import Excel / CSV</span>
           </button>
 
           {leads.length > 0 && (
@@ -582,11 +561,20 @@ export function Leads() {
             <Button
               size="sm"
               variant="secondary"
-              onClick={exportToCSV}
+              onClick={handleExportExcel}
+              className="text-xs h-8 gap-1.5 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/10"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Export Excel (.xlsx)</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={handleExportCSV}
               className="text-xs h-8 gap-1.5"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export Selected</span>
+              <Download className="w-3.5 h-3.5 text-gold" />
+              <span>Export CSV</span>
             </Button>
             <Button
               size="sm"

@@ -86,7 +86,9 @@ export type LeadSource =
   | 'Walk-in'
   | 'Website'
   | 'Architect Partner'
-  | '99acres/Housing';
+  | '99acres/Housing'
+  | 'Excel / Import'
+  | 'Google Sheets';
 
 export type PropertyType =
   | '1 BHK'

@@ -10,6 +10,7 @@ import {
   exportToGoogleSheetCSV,
   pushUpdateToGoogleSheet,
 } from '@/services/googleSheetService';
+import { exportLeadsToExcel } from '@/services/excelService';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -120,7 +121,12 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast.success('15-column Google Sheet matching CSV downloaded.');
+    toast.success('16-column Google Sheet matching CSV downloaded.');
+  };
+
+  const handleDownloadExcel = () => {
+    exportLeadsToExcel(leads, followUps);
+    toast.success('16-column Excel (.xlsx) workbook downloaded.');
   };
 
   // Filter sheet leads
@@ -308,22 +314,33 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
                 <div className="flex items-center gap-2.5">
                   <Download className="w-4 h-4 text-gold shrink-0" />
                   <div>
-                    <span className="font-bold text-ink block">Export Synchronized 15-Column CSV</span>
+                    <span className="font-bold text-ink block">Export Synchronized 16-Column Excel & CSV</span>
                     <span className="text-[11px] text-muted-text">
-                      Generate exact CSV matching the Google Sheet header schema for backup or manual import
+                      Generates exact Excel or CSV matching all 16 headers: Lead ID, Possession, Location, Next Action Date & Summary.
                     </span>
                   </div>
                 </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleDownloadCSV}
-                  className="text-xs border-gold/40 text-gold hover:bg-gold/10 font-bold"
-                >
-                  <Download className="w-3.5 h-3.5 mr-1.5" />
-                  Download Sheet CSV
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleDownloadExcel}
+                    className="text-xs border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 font-bold"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
+                    Download Excel (.xlsx)
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleDownloadCSV}
+                    className="text-xs border-gold/40 text-gold hover:bg-gold/10 font-bold"
+                  >
+                    <Download className="w-3.5 h-3.5 mr-1.5" />
+                    Download CSV
+                  </Button>
+                </div>
               </div>
             </div>
           )}
@@ -344,6 +361,7 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
                       <th className="p-2.5">Client Name</th>
                       <th className="p-2.5">Phone Number</th>
                       <th className="p-2.5">Project Type</th>
+                      <th className="p-2.5">Possession</th>
                       <th className="p-2.5">Pune Location</th>
                       <th className="p-2.5">Budget</th>
                       <th className="p-2.5">Priority</th>
@@ -360,6 +378,7 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
                         <td className="p-2.5 font-serif font-bold text-ink whitespace-nowrap">{lead.name}</td>
                         <td className="p-2.5 font-mono text-muted-text whitespace-nowrap">{lead.phone}</td>
                         <td className="p-2.5 whitespace-nowrap">{lead.propertyType}</td>
+                        <td className="p-2.5 whitespace-nowrap font-mono text-muted-text">{lead.expectedPossessionDate || '—'}</td>
                         <td className="p-2.5 whitespace-nowrap text-ink font-medium">{lead.locality}</td>
                         <td className="p-2.5 font-serif font-bold text-gold-gradient whitespace-nowrap">
                           {formatCurrency(lead.budget, true, currency)}
