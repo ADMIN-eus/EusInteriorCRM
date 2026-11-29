@@ -100,13 +100,20 @@ export type LeadSource =
 
 export type PropertyType =
   | '1 BHK'
+  | '1BHK'
   | '2 BHK'
+  | '2BHK'
   | '3 BHK'
+  | '3BHK'
   | '4 BHK'
+  | '4BHK'
+  | 'Banglow'
+  | 'Bungalow'
   | 'Penthouse'
   | 'Villa'
   | 'Office'
-  | 'Retail';
+  | 'Retail'
+  | string;
 
 export type ProjectType =
   | 'Full Home'
@@ -173,6 +180,10 @@ export interface Lead {
   siteVisitFeedback?: string;
   siteVisitNextAction?: string;
   assignedDesignerId?: string;
+  visitAttendeeId?: string;
+  visitAttendeeName?: string;
+  visitFeedback?: string;
+  clientFeedback?: string;
   tokenAmount?: number;
   tokenPaymentMode?: string;
   expectedStartDate?: string;
@@ -271,6 +282,14 @@ export interface FollowUp {
   createdAt?: string;          // ISO timestamp of when follow-up was created
   createdBy?: string;          // userId of who created/scheduled this follow-up
   createdByName?: string;      // name of who created this follow-up
+  // --- Site Visit Specific Fields ---
+  visitAttendeeId?: string;       // Who is going for visit (User ID)
+  visitAttendeeName?: string;     // Who is going for visit (Name)
+  visitFeedback?: string;         // Post-visit feedback
+  clientFeedback?: string;        // Client's feedback and reaction
+  siteObservations?: string;      // Measurements and structural notes
+  measurementsTaken?: boolean;    // Laser measurements completed
+  nextVisitAction?: string;       // Next steps agreed during visit
 }
 
 export interface QuoteRoomItem {
@@ -350,6 +369,20 @@ export interface SiteUpdate {
   tags: string[];
 }
 
+export interface DailyWorkLog {
+  id: string;
+  date: string; // YYYY-MM-DD
+  time?: string;
+  engineerName: string;
+  workDescription: string;
+  progressPercent: number;
+  materialsArrived?: string;
+  siteObservations?: string;
+  workerCount?: number;
+  tags?: string[];
+  images?: string[];
+}
+
 export interface Project {
   id: string;
   leadId: string;
@@ -363,6 +396,8 @@ export interface Project {
   tokenReceived: number;
   totalPaid: number;
   startDate: string;
+  conversionDate?: string;
+  handoverCountdownDays?: number; // 60 days turnkey countdown
   targetHandoverDate: string;
   actualHandoverDate?: string;
   siteEngineer: string;
@@ -372,6 +407,7 @@ export interface Project {
   milestones: ProjectMilestone[];
   payments: PaymentScheduleItem[];
   siteUpdates: SiteUpdate[];
+  dailyWorkLogs?: DailyWorkLog[];
   checklist: Array<{ id: string; item: string; checked: boolean; category: string }>;
 }
 

@@ -19,13 +19,13 @@ export function convertLeadToProject(
   const budget = lead.budget || 2000000;
   const tokenAmt = customTokenAmount || Math.round(budget * 0.05); // 5% confirmation token
 
-  // 1. Generate 6 Standard Interior Milestones
+  // 1. Generate 6 Standard Interior Milestones (60-Day Turnkey Schedule)
   const milestones: ProjectMilestone[] = [
     {
       id: `m-${Date.now()}-1`,
       title: 'Architectural Concept & 3D Render Sign-Off',
       phase: 'Design',
-      targetDate: formatISO(addDays(now, 14), { representation: 'date' }),
+      targetDate: formatISO(addDays(now, 10), { representation: 'date' }),
       status: 'in_progress',
       deliverables: ['Moodboards', 'Floor Layouts', '3D Walkthrough Renders', 'Hardware Specifications'],
     },
@@ -33,7 +33,7 @@ export function convertLeadToProject(
       id: `m-${Date.now()}-2`,
       title: 'GFC Working Drawings & Material Sample Approvals',
       phase: 'Design',
-      targetDate: formatISO(addDays(now, 28), { representation: 'date' }),
+      targetDate: formatISO(addDays(now, 20), { representation: 'date' }),
       status: 'pending',
       deliverables: ['Good-for-Construction CAD Drawings', 'Laminate / Veneer / PU swatches', 'Electrical layout'],
     },
@@ -41,7 +41,7 @@ export function convertLeadToProject(
       id: `m-${Date.now()}-3`,
       title: 'Chakan MIDC Factory Modular Carcass & Shutter Production',
       phase: 'Factory Production',
-      targetDate: formatISO(addDays(now, 55), { representation: 'date' }),
+      targetDate: formatISO(addDays(now, 38), { representation: 'date' }),
       status: 'pending',
       deliverables: ['CNC Cutting & Edge-banding', 'Acrylic / PU finish curing', 'Factory quality control check'],
     },
@@ -49,7 +49,7 @@ export function convertLeadToProject(
       id: `m-${Date.now()}-4`,
       title: 'On-Site Civil, False Ceiling & Electrical Fit-Out',
       phase: 'Site Execution',
-      targetDate: formatISO(addDays(now, 60), { representation: 'date' }),
+      targetDate: formatISO(addDays(now, 45), { representation: 'date' }),
       status: 'pending',
       deliverables: ['Gyproc POP false ceiling', 'Wiring & conduit prep', 'Bathroom plumbing & tile cutting'],
     },
@@ -57,7 +57,7 @@ export function convertLeadToProject(
       id: `m-${Date.now()}-5`,
       title: 'Modular Assembly, Countertop & Royale Paint Finishing',
       phase: 'Finishing',
-      targetDate: formatISO(addDays(now, 80), { representation: 'date' }),
+      targetDate: formatISO(addDays(now, 55), { representation: 'date' }),
       status: 'pending',
       deliverables: ['Kitchen & wardrobe carcass installation', 'Quartz countertop fitment', 'Asian Paints Royale emulsion'],
     },
@@ -65,7 +65,7 @@ export function convertLeadToProject(
       id: `m-${Date.now()}-6`,
       title: 'Snag-List Closure, Deep Clean & Griha Pravesh Handover',
       phase: 'Handover',
-      targetDate: formatISO(addDays(now, 90), { representation: 'date' }),
+      targetDate: formatISO(addDays(now, 60), { representation: 'date' }),
       status: 'pending',
       deliverables: ['Zero-snag sign-off sheet', '5-year structural warranty certificate', 'Studio gift hamper & keys'],
     },
@@ -128,7 +128,9 @@ export function convertLeadToProject(
     leadDesigner: lead.assignedDesignerId || lead.assignedTo,
     siteEngineer: 'user-2',
     startDate: formatISO(now, { representation: 'date' }),
-    targetHandoverDate: formatISO(addDays(now, 90), { representation: 'date' }),
+    conversionDate: formatISO(now, { representation: 'date' }),
+    handoverCountdownDays: 60,
+    targetHandoverDate: formatISO(addDays(now, 60), { representation: 'date' }),
     milestones,
     payments,
     checklist: [
@@ -147,6 +149,18 @@ export function convertLeadToProject(
         stage: 'Planning',
         tags: ['Token Received', 'Site Prep'],
         note: `Project officially initiated with ₹${(tokenAmt / 100000).toFixed(1)}L booking token. Concept phase underway.`,
+      },
+    ],
+    dailyWorkLogs: [
+      {
+        id: `dwl-${Date.now()}`,
+        date: formatISO(now, { representation: 'date' }),
+        time: '10:00',
+        engineerName: actor.name,
+        workDescription: 'Project commissioned into execution. 60-day turnkey countdown initiated.',
+        progressPercent: 5,
+        siteObservations: 'Booking advance confirmed. Site prep scheduled.',
+        tags: ['Commissioning', 'Day 1 of 60'],
       },
     ],
   };

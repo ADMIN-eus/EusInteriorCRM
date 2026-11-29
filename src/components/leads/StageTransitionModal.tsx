@@ -8,6 +8,8 @@ import { Input } from '../ui/input';
 import { X, Calendar, DollarSign, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatISO, addDays } from 'date-fns';
+import { convertLeadToProject } from '@/lib/projectConversion';
+import { useProjectStore } from '@/store/useProjectStore';
 
 const LOST_REASONS: LostReason[] = [
   'Budget mismatch',
@@ -107,6 +109,13 @@ export function StageTransitionModal({
       { id: currentUser.id, name: currentUser.name },
       stageData
     );
+
+    if (targetStageId === 'booking_token') {
+      const existingProject = useProjectStore.getState().projects.find((p) => p.leadId === lead.id);
+      if (!existingProject) {
+        convertLeadToProject(lead, { id: currentUser.id, name: currentUser.name });
+      }
+    }
 
     toast.success(`Stage updated to ${targetConfig.name}`, {
       description: `Logged in ${lead.name}'s activity timeline.`,

@@ -27,9 +27,11 @@ const SOURCES: LeadSource[] = [
 ];
 
 const PROPERTY_TYPES: PropertyType[] = [
+  '1 BHK',
   '2 BHK',
   '3 BHK',
   '4 BHK',
+  'Banglow',
   'Penthouse',
   'Villa',
   'Office',
@@ -68,6 +70,8 @@ export function QuickAddModal() {
   const [city, setCity] = useState('Bengaluru');
   const [source, setSource] = useState<LeadSource>('Meta Ads');
   const [propertyType, setPropertyType] = useState<PropertyType>('3 BHK');
+  const [isCustomPropertyType, setIsCustomPropertyType] = useState(false);
+  const [customPropertyTypeInput, setCustomPropertyTypeInput] = useState('');
   const [carpetArea, setCarpetArea] = useState('2200');
   const [projectType, setProjectType] = useState<ProjectType>('Full Home');
   const [budget, setBudget] = useState(4500000);
@@ -267,6 +271,70 @@ export function QuickAddModal() {
                   </div>
                 </div>
 
+                {/* Property Configuration with Manual Input */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                      Property Configuration (1BHK, 2BHK, 3BHK, 4BHK, Banglow...)
+                    </label>
+                    <span className="text-xs font-mono font-bold text-ink">
+                      {propertyType}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {PROPERTY_TYPES.map((pt) => (
+                      <button
+                        type="button"
+                        key={pt}
+                        onClick={() => {
+                          setIsCustomPropertyType(false);
+                          setPropertyType(pt);
+                        }}
+                        className={cn(
+                          'px-2.5 py-1 rounded-chip text-xs font-medium border transition-colors',
+                          !isCustomPropertyType && propertyType === pt
+                            ? 'bg-ink text-gold border-gold font-bold shadow-xs'
+                            : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
+                        )}
+                      >
+                        {pt}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomPropertyType(true);
+                        if (customPropertyTypeInput) setPropertyType(customPropertyTypeInput);
+                      }}
+                      className={cn(
+                        'px-2.5 py-1 rounded-chip text-xs font-medium border transition-colors',
+                        isCustomPropertyType
+                          ? 'bg-ink text-gold border-gold font-bold shadow-xs'
+                          : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
+                      )}
+                    >
+                      ✏️ Manual Entry
+                    </button>
+                  </div>
+
+                  {isCustomPropertyType && (
+                    <div className="pt-1">
+                      <input
+                        type="text"
+                        placeholder="Type custom configuration (e.g. 5BHK Penthouse, 3.5BHK Row House, Farmhouse)..."
+                        value={customPropertyTypeInput}
+                        onChange={(e) => {
+                          setCustomPropertyTypeInput(e.target.value);
+                          setPropertyType(e.target.value || 'Custom');
+                        }}
+                        className="w-full h-9 px-3 rounded-input border border-gold/50 bg-surface text-xs text-ink placeholder:text-muted-text/60 focus:outline-none focus:ring-1 focus:ring-gold font-mono"
+                        autoFocus
+                      />
+                    </div>
+                  )}
+                </div>
+
                 {/* Mandate Price / Budget with Manual Amount Input */}
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between">
@@ -422,18 +490,51 @@ export function QuickAddModal() {
                           <button
                             type="button"
                             key={pt}
-                            onClick={() => setPropertyType(pt)}
+                            onClick={() => {
+                              setIsCustomPropertyType(false);
+                              setPropertyType(pt);
+                            }}
                             className={cn(
                               'px-3 py-1.5 rounded-chip text-xs font-medium border transition-colors',
-                              propertyType === pt
-                                ? 'bg-ink text-background border-ink'
+                              !isCustomPropertyType && propertyType === pt
+                                ? 'bg-ink text-gold border-gold font-bold shadow-xs'
                                 : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
                             )}
                           >
                             {pt}
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCustomPropertyType(true);
+                            if (customPropertyTypeInput) setPropertyType(customPropertyTypeInput);
+                          }}
+                          className={cn(
+                            'px-3 py-1.5 rounded-chip text-xs font-medium border transition-colors',
+                            isCustomPropertyType
+                              ? 'bg-ink text-gold border-gold font-bold shadow-xs'
+                              : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
+                          )}
+                        >
+                          ✏️ Manual Entry
+                        </button>
                       </div>
+                      {isCustomPropertyType && (
+                        <div className="pt-1">
+                          <input
+                            type="text"
+                            placeholder="Type custom configuration (e.g. 5BHK Penthouse, 3.5BHK Banglow, Farmhouse)..."
+                            value={customPropertyTypeInput}
+                            onChange={(e) => {
+                              setCustomPropertyTypeInput(e.target.value);
+                              setPropertyType(e.target.value || 'Custom');
+                            }}
+                            className="w-full h-9 px-3 rounded-input border border-gold/50 bg-surface text-xs text-ink placeholder:text-muted-text/60 focus:outline-none focus:ring-1 focus:ring-gold font-mono"
+                            autoFocus
+                          />
+                        </div>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">

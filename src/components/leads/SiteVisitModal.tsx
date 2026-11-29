@@ -55,6 +55,10 @@ export function SiteVisitModal({ lead, isOpen, onClose }: SiteVisitModalProps) {
 
     const fullVisitDateTime = `${visitDate}T${visitTime}`;
 
+    // Automatically log this visit event into lead activity timeline
+    const executiveUser = users.find((u) => u.id === assignedExecutive);
+    const executiveName = executiveUser ? executiveUser.name : currentUser.name;
+
     // Update lead record
     updateLead(lead.id, {
       siteVisitDate: fullVisitDateTime,
@@ -62,14 +66,14 @@ export function SiteVisitModal({ lead, isOpen, onClose }: SiteVisitModalProps) {
       siteVisitStatus: status,
       siteVisitRemarks: completionRemarks,
       siteVisitFeedback: customerFeedback,
+      clientFeedback: customerFeedback,
+      visitFeedback: completionRemarks,
+      visitAttendeeId: assignedExecutive,
+      visitAttendeeName: executiveName,
       siteVisitNextAction: nextAction,
       assignedDesignerId: assignedExecutive,
       stage: status === 'completed' && lead.stage === 'site_visit_scheduled' ? 'site_visit_done' : lead.stage,
     });
-
-    // Automatically log this visit event into lead activity timeline
-    const executiveUser = users.find((u) => u.id === assignedExecutive);
-    const executiveName = executiveUser ? executiveUser.name : currentUser.name;
 
     const activityRemark = `[Site Visit ${status.toUpperCase()}] Date: ${visitDate} at ${visitTime}. Location: ${address}. Assigned: ${executiveName}. ${
       completionRemarks ? `Remarks: ${completionRemarks}. ` : ''
@@ -172,13 +176,14 @@ export function SiteVisitModal({ lead, isOpen, onClose }: SiteVisitModalProps) {
 
             {/* Assigned Executive / Designer */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
-                Assigned Executive / Interior Designer
+              <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-bronze" />
+                Who is Going for Visit? (Executive / Designer / Site Team) *
               </label>
               <select
                 value={assignedExecutive}
                 onChange={(e) => setAssignedExecutive(e.target.value)}
-                className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink"
+                className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink font-medium"
               >
                 {users.map((u) => (
                   <option key={u.id} value={u.id}>
@@ -204,14 +209,15 @@ export function SiteVisitModal({ lead, isOpen, onClose }: SiteVisitModalProps) {
 
             {/* Customer Feedback */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
-                Customer Feedback / Reaction on Site
+              <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text flex items-center gap-1.5">
+                <Star className="w-3.5 h-3.5 text-gold" />
+                Client Feedback After Visit *
               </label>
               <input
                 type="text"
                 value={customerFeedback}
                 onChange={(e) => setCustomerFeedback(e.target.value)}
-                placeholder="e.g. Very positive; requested minimalist TV console and walk-in wardrobe..."
+                placeholder="e.g. Client loved layout concept; requested quote revision with Hafele fittings..."
                 className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink"
               />
             </div>

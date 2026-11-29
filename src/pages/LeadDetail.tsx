@@ -59,7 +59,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { formatISO, addDays } from 'date-fns';
+import { formatISO, addDays, differenceInCalendarDays, parseISO } from 'date-fns';
 
 const BUDGET_PRESETS = [
   { label: '₹15L', value: 1500000 },
@@ -286,16 +286,27 @@ export function LeadDetail() {
           {!leadProject && lead.stage !== 'lost' && (
             <button
               onClick={() => {
-                if (confirm(`Convert ${lead.name} into an active execution project with 6 architectural milestones?`)) {
-                  convertLeadToProject(lead, { id: currentUser.id, name: currentUser.name });
-                  navigate('/projects');
+                if (confirm(`Convert ${lead.name} into an active execution project with 60-day turnkey countdown?`)) {
+                  const proj = convertLeadToProject(lead, { id: currentUser.id, name: currentUser.name });
+                  navigate(`/projects?projectId=${proj.id}`);
                 }
               }}
               className="px-3 py-1.5 rounded-input bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/25 text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs"
-              title="Convert Lead into an Active Project upon Booking Confirmation"
+              title="Convert Lead into an Active Execution Project with 60-Day Countdown"
             >
               <Building className="w-3.5 h-3.5" />
               <span>Convert to Project</span>
+            </button>
+          )}
+
+          {leadProject && (
+            <button
+              onClick={() => navigate(`/projects?projectId=${leadProject.id}`)}
+              className="px-3 py-1.5 rounded-input bg-bronze/15 border border-bronze/40 text-bronze hover:bg-bronze/25 text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs"
+              title="Open Project Execution Tab & 60-Day Work Tracker"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-gold" />
+              <span>Execution Tab (60-Day Tracker)</span>
             </button>
           )}
 
@@ -1298,55 +1309,150 @@ export function LeadDetail() {
 
 
         {/* Tab 6: Project Execution (Post Booking) */}
-        {activeTab === 'project' && leadProject && (
-          <div className="card-studio p-5 space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-serif font-semibold text-base text-ink">Project Execution</h3>
-                <p className="text-xs text-muted-text">
-                  Site Engineer: {leadProject.siteEngineer} • Target Handover:{' '}
-                  {leadProject.targetHandoverDate.split('T')[0]}
-                </p>
-              </div>
-              <div className="text-right">
-                <span className="font-serif text-xl font-bold text-bronze tabular-nums">
-                  {leadProject.progressPercent}%
-                </span>
-                <span className="text-[10px] text-muted-text block">Overall Completion</span>
-              </div>
-            </div>
+        {activeTab === 'project' && leadProject && (() => {
+          const daysPassed = leadProject.conversionDate
+            ? Math.max(0, differenceInCalendarDays(new Date(), parseISO(leadProject.conversionDate)))
+            : 0;
+          const daysRemaining = Math.max(0, (leadProject.handoverCountdownDays ?? 60) - daysPassed);
 
-            {/* Milestones list */}
-            <div className="space-y-2">
-              {leadProject.milestones.map((m) => (
-                <div
-                  key={m.id}
-                  className="p-3 rounded-card border border-border bg-surface flex items-center justify-between text-xs"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className={cn(
-                        'w-3 h-3 rounded-full',
-                        m.status === 'completed'
-                          ? 'bg-status-sage'
-                          : m.status === 'in_progress'
-                          ? 'bg-bronze animate-pulse'
-                          : 'bg-border'
-                      )}
-                    />
-                    <div>
-                      <p className="font-medium text-ink">{m.title}</p>
-                      <p className="text-[10px] text-muted-text">Target: {m.targetDate.split('T')[0]}</p>
+          return (
+            <div className="card-studio p-5 space-y-5">
+              {/* 60-Day Turnkey Countdown Banner */}
+              <div className="relative overflow-hidden rounded-xl border border-bronze/40 bg-gradient-to-r from-bronze/15 via-gold/10 to-transparent p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-400 animate-ping" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-bronze">
+                        Active 60-Day Turnkey Execution
+                      </span>
                     </div>
+                    <h3 className="font-serif text-lg font-bold text-ink mt-1">
+                      {leadProject.clientName} - {leadProject.propertyType} Execution ({leadProject.leadCode})
+                    </h3>
+                    <p className="text-xs text-muted-text mt-0.5">
+                      Site Engineer: <strong>{leadProject.siteEngineer}</strong> • Target Handover:{' '}
+                      <strong className="text-ink">{leadProject.targetHandoverDate?.split('T')[0]}</strong>
+                    </p>
                   </div>
-                  <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-surface-subtle text-muted-text">
-                    {m.status.replace('_', ' ')}
-                  </span>
+
+                  <div className="flex items-center gap-4">
+                    <div className="text-center px-4 py-2 rounded-lg bg-surface border border-bronze/30 shadow-xs">
+                      <div className="text-2xl font-bold font-mono text-bronze">
+                        {daysRemaining}
+                        <span className="text-xs font-normal text-muted-text ml-1">Days Left</span>
+                      </div>
+                      <div className="text-[10px] text-muted-text">
+                        Day {Math.min(60, daysPassed + 1)} of 60 (-1 daily)
+                      </div>
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => navigate(`/projects?projectId=${leadProject.id}`)}
+                      className="text-xs shrink-0"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 mr-1.5 text-gold" />
+                      Open Full Execution Tracker
+                      <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                    </Button>
+                  </div>
                 </div>
-              ))}
+
+                {/* Progress bar */}
+                <div className="mt-4">
+                  <div className="flex justify-between text-[11px] text-muted-text mb-1">
+                    <span>Overall Handover Progress: {leadProject.progressPercent}%</span>
+                    <span>{60 - daysRemaining} / 60 Days Elapsed</span>
+                  </div>
+                  <div className="w-full bg-surface-subtle h-2 rounded-full overflow-hidden border border-border/50">
+                    <div
+                      className="bg-gradient-to-r from-bronze to-gold h-full rounded-full transition-all duration-500"
+                      style={{ width: `${Math.min(100, Math.max(5, ((60 - daysRemaining) / 60) * 100))}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Ongoing Daily Work Logs Preview */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-serif font-semibold text-sm text-ink flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-bronze" />
+                    Ongoing Daily Work Logs & Site Diary
+                  </h4>
+                  <button
+                    onClick={() => navigate(`/projects?projectId=${leadProject.id}`)}
+                    className="text-xs text-bronze hover:underline font-medium"
+                  >
+                    + Add New Daily Work Log in Execution Tab
+                  </button>
+                </div>
+
+                {(!leadProject.dailyWorkLogs || leadProject.dailyWorkLogs.length === 0) ? (
+                  <p className="text-xs text-muted-text italic p-3 rounded-lg border border-dashed border-border text-center">
+                    No daily work logs recorded yet. Visit the Execution Tab to record site progress.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {leadProject.dailyWorkLogs.slice(0, 3).map((log) => (
+                      <div
+                        key={log.id}
+                        className="p-3 rounded-lg border border-border bg-surface text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-ink">{log.date} at {log.time}</span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-bronze/10 text-bronze font-bold">
+                            {log.progressPercent}% progress
+                          </span>
+                        </div>
+                        <p className="text-muted-text">{log.workDescription}</p>
+                        <div className="text-[10px] text-muted-text">
+                          Site Engineer: {log.engineerName}
+                          {log.workerCount ? ` • Workers: ${log.workerCount}` : ''}
+                          {log.materialsArrived ? ` • Materials: ${log.materialsArrived}` : ''}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Milestones list */}
+              <div className="space-y-2">
+                <h4 className="font-serif font-semibold text-sm text-ink">Architectural Execution Milestones</h4>
+                <div className="space-y-2">
+                  {leadProject.milestones.map((m) => (
+                    <div
+                      key={m.id}
+                      className="p-3 rounded-card border border-border bg-surface flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={cn(
+                            'w-3 h-3 rounded-full',
+                            m.status === 'completed'
+                              ? 'bg-status-sage'
+                              : m.status === 'in_progress'
+                              ? 'bg-bronze animate-pulse'
+                              : 'bg-border'
+                          )}
+                        />
+                        <div>
+                          <p className="font-medium text-ink">{m.title}</p>
+                          <p className="text-[10px] text-muted-text">Target: {m.targetDate.split('T')[0]}</p>
+                        </div>
+                      </div>
+                      <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-surface-subtle text-muted-text">
+                        {m.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
       </div>
 

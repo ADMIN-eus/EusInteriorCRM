@@ -787,6 +787,169 @@ describe('18. Admin-Only System Audit Logs & Forensic Tracking Engine', () => {
   });
 });
 
+describe('13. Property Configurations, Visit Attendee & Feedback, 60-Day Execution & Work Diary', () => {
+  const { useLeadStore } = require('../store/useLeadStore');
+  const { useFollowUpStore } = require('../store/useFollowUpStore');
+  const { useProjectStore } = require('../store/useProjectStore');
+  const { useAuditStore } = require('../store/useAuditStore');
+  const { convertLeadToProject } = require('../lib/projectConversion');
+  const { differenceInCalendarDays, parseISO, formatISO, subDays } = require('date-fns');
+
+  test('supports standard BHK configurations (1BHK, 2BHK, 3BHK, 4BHK, Banglow) and manual entries', () => {
+    const configs = ['1 BHK', '1BHK', '2 BHK', '2BHK', '3 BHK', '3BHK', '4 BHK', '4BHK', 'Banglow', 'Bungalow', 'Custom Duplex Villa 5BHK'];
+
+    configs.forEach((cfg) => {
+      const newLead = {
+        name: `Test Client ${cfg}`,
+        phone: '9876543210',
+        email: 'test@example.com',
+        city: 'Pune',
+        locality: 'Baner',
+        source: 'Google Ads' as const,
+        propertyType: cfg,
+        carpetArea: 1200,
+        projectType: 'Full Home' as const,
+        budget: 3500000,
+        expectedPossessionDate: '2026-12-01',
+        stylePreference: ['Modern Luxury'],
+        temperature: 'hot' as const,
+        assignedTo: 'user-admin-1',
+        expectedValue: 3500000,
+        winProbability: 70,
+        tags: ['New Lead'],
+      };
+
+      const created = useLeadStore.getState().addLead(newLead);
+      expect(created.propertyType).toBe(cfg);
+    });
+  });
+
+  test('records site visit attendee and client feedback', () => {
+    const lead = useLeadStore.getState().addLead({
+      name: 'Site Visit Feedback Client',
+      phone: '9890001122',
+      email: 'visit@example.com',
+      city: 'Pune',
+      locality: 'Wakad',
+      source: 'Website' as const,
+      propertyType: '3BHK',
+      carpetArea: 1450,
+      projectType: 'Full Home' as const,
+      budget: 4500000,
+      expectedPossessionDate: '2026-12-31',
+      stylePreference: ['Minimalist'],
+      temperature: 'hot' as const,
+      assignedTo: 'user-admin-1',
+      expectedValue: 4500000,
+      winProbability: 80,
+      tags: ['Site Visit'],
+    });
+
+    // Schedule follow up with attendee
+    const fu = useFollowUpStore.getState().addFollowUp({
+      leadId: lead.id,
+      leadName: lead.name,
+      leadPhone: lead.phone,
+      type: 'site_visit',
+      dueDate: '2026-12-05',
+      time: '11:00',
+      note: 'Laser measurement & layout consultation',
+      status: 'pending',
+      assignedTo: 'user-admin-1',
+      visitAttendeeId: 'user-sales-1',
+      visitAttendeeName: 'Satyam Raj',
+    });
+
+    expect(fu.visitAttendeeName).toBe('Satyam Raj');
+
+    // Complete follow up with client feedback
+    useFollowUpStore.getState().completeFollowUp(fu.id, {
+      outcomeSummary: 'Site laser measurement completed successfully',
+      clientFeedback: 'Client loved space planning; requested premium acrylic kitchen finish',
+      visitFeedback: 'Beam offsets checked in living room. Ceiling height 9.8 ft.',
+      measurementsTaken: true,
+      visitAttendeeName: 'Satyam Raj',
+    });
+
+    const completedFu = useFollowUpStore.getState().followUps.find((f: any) => f.id === fu.id);
+    expect(completedFu?.status).toBe('done');
+    expect(completedFu?.clientFeedback).toContain('Client loved space planning');
+    expect(completedFu?.measurementsTaken).toBe(true);
+  });
+
+  test('converts lead into active project with 60-day turnkey countdown timer', () => {
+    const lead = useLeadStore.getState().addLead({
+      name: 'Turnkey Converted Client',
+      phone: '9822334455',
+      email: 'turnkey@example.com',
+      city: 'Pune',
+      locality: 'Kalyani Nagar',
+      source: 'Referral' as const,
+      propertyType: 'Banglow',
+      carpetArea: 3200,
+      projectType: 'Full Home' as const,
+      budget: 8500000,
+      expectedPossessionDate: '2027-01-15',
+      stylePreference: ['Italian Luxury'],
+      temperature: 'hot' as const,
+      assignedTo: 'user-admin-1',
+      expectedValue: 8500000,
+      winProbability: 95,
+      tags: ['Ready to Convert'],
+    });
+
+    const actor = { id: 'user-admin-1', name: 'Rahul Upadhyay' };
+    const project = convertLeadToProject(lead, actor);
+
+    expect(project.leadId).toBe(lead.id);
+    expect(project.propertyType).toBe('Banglow');
+    expect(project.handoverCountdownDays).toBe(60);
+    expect(project.conversionDate).toBeDefined();
+
+    // Verify 60-day target calculation
+    const conversionDate = parseISO(project.conversionDate);
+    const targetDate = parseISO(project.targetHandoverDate);
+    const scheduledDays = differenceInCalendarDays(targetDate, conversionDate);
+    expect(scheduledDays).toBe(60);
+
+    // Verify dynamic daily -1 calculation
+    const simulatedPastConversion = formatISO(subDays(new Date(), 10), { representation: 'date' });
+    const daysPassed = differenceInCalendarDays(new Date(), parseISO(simulatedPastConversion));
+    const daysRemaining = Math.max(0, (project.handoverCountdownDays ?? 60) - daysPassed);
+    expect(daysRemaining).toBe(50); // 60 - 10 = 50 days left
+  });
+
+  test('tracks ongoing daily work logs in execution project and logs audit entries', () => {
+    const project = useProjectStore.getState().projects[0];
+    expect(project).toBeDefined();
+
+    const initialLogCount = project.dailyWorkLogs?.length || 0;
+
+    useProjectStore.getState().addDailyWorkLog(project.id, {
+      id: `dwl-test-${Date.now()}`,
+      date: '2026-12-01',
+      time: '16:30',
+      engineerName: 'Satyam Raj',
+      workDescription: 'Plywood framing for master bedroom wardrobe installed. Electrical back-boxes aligned.',
+      progressPercent: 25,
+      materialsArrived: '24 sheets 18mm Century BWP Marine Ply',
+      workerCount: 6,
+      tags: ['Carpentry', 'Wardrobe Framing'],
+    });
+
+    const updatedProject = useProjectStore.getState().projects.find((p: any) => p.id === project.id);
+    expect(updatedProject?.dailyWorkLogs?.length).toBe(initialLogCount + 1);
+
+    const latestLog = updatedProject?.dailyWorkLogs?.[0];
+    expect(latestLog?.workDescription).toContain('Plywood framing');
+    expect(latestLog?.workerCount).toBe(6);
+
+    // Verify audit logs exist
+    const auditLogs = useAuditStore.getState().logs;
+    expect(auditLogs.length).toBeGreaterThan(0);
+  });
+});
+
 
 
 

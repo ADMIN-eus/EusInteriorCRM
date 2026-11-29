@@ -113,6 +113,13 @@ export const useFollowUpStore = create<FollowUpState>()(
               outcomeSummary: data?.outcomeSummary || '',
               sentimentScore: data?.sentimentScore,
               stageAtCompletion: data?.stageAtCompletion,
+              visitAttendeeId: data?.visitAttendeeId || f.visitAttendeeId,
+              visitAttendeeName: data?.visitAttendeeName || f.visitAttendeeName,
+              visitFeedback: data?.visitFeedback || f.visitFeedback,
+              clientFeedback: data?.clientFeedback || f.clientFeedback,
+              siteObservations: data?.siteObservations || f.siteObservations,
+              measurementsTaken: data?.measurementsTaken !== undefined ? data.measurementsTaken : f.measurementsTaken,
+              nextVisitAction: data?.nextVisitAction || f.nextVisitAction,
             };
           }),
         }));

@@ -47,7 +47,7 @@ export function FollowUpDetailModal({
   const navigate = useNavigate();
   const { completeFollowUp, rescheduleFollowUp, addFollowUp } = useFollowUpStore();
   const { leads, getActivitiesForLead, addActivity, updateLead, changeLeadStage } = useLeadStore();
-  const { currentUser } = useAuthStore();
+  const { currentUser, users } = useAuthStore();
   const { currency } = useUiStore();
 
   const [outcomeNote, setOutcomeNote] = useState('');
@@ -57,6 +57,9 @@ export function FollowUpDetailModal({
   const [nextTime, setNextTime] = useState('11:30');
   const [nextType, setNextType] = useState<'call' | 'whatsapp' | 'meeting' | 'site_visit'>('call');
   const [nextAgenda, setNextAgenda] = useState('');
+  const [visitAttendee, setVisitAttendee] = useState(currentUser.name || 'Satyam Raj');
+  const [clientFeedback, setClientFeedback] = useState(followUp?.clientFeedback || '');
+  const [measurementsTaken, setMeasurementsTaken] = useState(followUp?.measurementsTaken || false);
 
   if (!isOpen || !followUp) return null;
 
@@ -87,7 +90,10 @@ export function FollowUpDetailModal({
     e.preventDefault();
 
     const outcomeObj = OUTCOME_PRESETS.find((o) => o.id === selectedOutcome);
-    const summary = outcomeNote.trim() || outcomeObj?.label || 'Follow-up touchpoint conducted.';
+    let summary = outcomeNote.trim() || outcomeObj?.label || 'Follow-up touchpoint conducted.';
+    if (clientFeedback.trim()) {
+      summary += ` | Client Feedback: "${clientFeedback.trim()}"`;
+    }
 
     // 1. Mark current follow-up as complete WITH full tracking data
     completeFollowUp(followUp.id, {
@@ -114,6 +120,9 @@ export function FollowUpDetailModal({
         latestRemarkDate: formatISO(now),
         latestRemarkExecutive: currentUser.name,
         lastInteractionOutcome: outcomeObj?.label || 'Follow-up Conducted',
+        clientFeedback: clientFeedback.trim() || lead.clientFeedback,
+        siteVisitFeedback: clientFeedback.trim() || lead.siteVisitFeedback,
+        visitAttendeeName: visitAttendee || lead.visitAttendeeName,
       };
 
       if (!lead.firstContactedAt) {
@@ -151,6 +160,9 @@ export function FollowUpDetailModal({
         stageAtCreation: lead.stage,
         createdBy: currentUser.id,
         createdByName: currentUser.name,
+        visitAttendeeName: nextType === 'site_visit' ? visitAttendee : undefined,
+        clientFeedback: clientFeedback.trim() || undefined,
+        measurementsTaken: measurementsTaken || undefined,
       });
       toast.success(`Touchpoint recorded & next follow-up set for ${nextDate}!`);
     } else {
@@ -364,6 +376,37 @@ export function FollowUpDetailModal({
               />
             </div>
 
+            {/* Post-Visit Client Feedback & Observations */}
+            <div className="p-3.5 rounded-xl border border-gold/30 bg-gold/5 space-y-2">
+              <div className="flex items-center gap-1.5 text-gold font-serif font-bold text-xs">
+                <MapPin className="w-3.5 h-3.5" />
+                <span>Site Visit Client Feedback &amp; On-Site Reaction</span>
+              </div>
+              <div>
+                <label className="text-[10px] font-mono uppercase text-muted-text block mb-1">
+                  What was the client's direct feedback after the visit?
+                </label>
+                <textarea
+                  rows={2}
+                  value={clientFeedback}
+                  onChange={(e) => setClientFeedback(e.target.value)}
+                  placeholder="e.g. Client loved the open layout concept; insisted on German Blum fittings for kitchen. Budget flexible up to ₹32L..."
+                  className="w-full rounded-input border border-border bg-surface p-2 text-xs text-ink placeholder:text-muted-text/60 focus:outline-none focus:border-gold"
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer font-mono text-[11px] text-ink">
+                  <input
+                    type="checkbox"
+                    checked={measurementsTaken}
+                    onChange={(e) => setMeasurementsTaken(e.target.checked)}
+                    className="rounded border-border text-gold focus:ring-gold"
+                  />
+                  <span>Laser Measurements &amp; Beam Offsets Taken on Site</span>
+                </label>
+              </div>
+            </div>
+
             {/* Next Follow-up Step Generator */}
             <div className="p-4 rounded-xl border border-gold/30 bg-gold/5 space-y-3">
               <div className="flex items-center justify-between">
@@ -460,6 +503,31 @@ export function FollowUpDetailModal({
                       />
                     </div>
                   </div>
+
+                  {/* Who is going for visit (Required for Site Visits) */}
+                  {nextType === 'site_visit' && (
+                    <div className="p-3 rounded-lg border border-gold/40 bg-surface/90 space-y-1.5 animate-in fade-in">
+                      <label className="text-[10px] uppercase font-mono font-bold text-gold block flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5" />
+                        Who is going for the Site Visit / Laser Measurement? *
+                      </label>
+                      <select
+                        value={visitAttendee}
+                        onChange={(e) => setVisitAttendee(e.target.value)}
+                        className="w-full h-8 rounded-input border border-border bg-surface px-2.5 text-xs text-ink focus:border-gold"
+                      >
+                        {users.map((u) => (
+                          <option key={u.id} value={u.name}>
+                            {u.name} ({u.role.replace('_', ' ')})
+                          </option>
+                        ))}
+                        <option value="Satyam Raj">Satyam Raj (Senior Interior Consultant)</option>
+                        <option value="Rahul Upadhyay">Rahul Upadhyay (Principal Architect)</option>
+                        <option value="Yogita">Yogita (Interior Architect)</option>
+                        <option value="APS Team">APS Site Engineer Team</option>
+                      </select>
+                    </div>
+                  )}
 
                   <div>
                     <input
