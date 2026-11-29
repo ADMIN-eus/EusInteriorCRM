@@ -16,6 +16,8 @@ interface AuthState {
   isAuthenticated: boolean;
   activeOtp: ActiveOtpState | null;
   activeSessionId: string | null;
+  failedAttempts: number;
+  lockoutUntil: number | null;
   setCurrentUser: (user: User) => void;
   login: (user: User) => void;
   logout: () => void;
@@ -47,27 +49,12 @@ function findUserByIdentifier(users: User[], identifier: string): User | undefin
   const clean = identifier.trim().toLowerCase();
   const digits = clean.replace(/[^0-9]/g, '');
   return users.find((u) => {
+    // 1. Strict exact username match (case-insensitive)
     if (u.username && u.username.toLowerCase() === clean) return true;
-    if (u.email.toLowerCase() === clean) return true;
-    if (
-      clean === 'admin' &&
-      (u.role === 'admin' || u.username === 'admin' || u.email.includes('rahul'))
-    ) {
-      return true;
-    }
-    if (
-      clean === 'rahulupadhyay0053@gmail.com' &&
-      (u.email.toLowerCase() === 'rahul.upadhyay@eusinterior.in' || u.name.toLowerCase().includes('rahul'))
-    ) {
-      return true;
-    }
-    if (
-      clean === 'rahul.upadhyay@eusinterior.in' &&
-      (u.email.toLowerCase() === 'rahulupadhyay0053@gmail.com' || u.name.toLowerCase().includes('rahul'))
-    ) {
-      return true;
-    }
-    if (digits.length >= 10 && u.phone.replace(/[^0-9]/g, '').endsWith(digits.slice(-10))) return true;
+    // 2. Strict exact email match (case-insensitive)
+    if (u.email && u.email.toLowerCase() === clean) return true;
+    // 3. Strict 10-digit mobile number match
+    if (digits.length === 10 && u.phone && u.phone.replace(/[^0-9]/g, '').slice(-10) === digits) return true;
     return false;
   });
 }
@@ -85,6 +72,8 @@ export const useAuthStore = create<AuthState>()(
       isAuthenticated: false,
       activeOtp: null,
       activeSessionId: null,
+      failedAttempts: 0,
+      lockoutUntil: null,
 
       setCurrentUser: (user: User) => set({ currentUser: user }),
 
@@ -270,30 +259,67 @@ export const useAuthStore = create<AuthState>()(
       },
 
       loginWithPassword: (usernameOrEmail: string, password: string) => {
-        const user = findUserByIdentifier(get().users, usernameOrEmail);
-        if (!user) {
+        const state = get();
+        const now = Date.now();
+
+        // 1. Check if security lockout is active
+        if (state.lockoutUntil && now < state.lockoutUntil) {
+          const remainingSecs = Math.ceil((state.lockoutUntil - now) / 1000);
           return {
             success: false,
-            error: 'No registered account found with this username.',
+            error: `Security Lockout: Too many failed login attempts. Please wait ${remainingSecs}s before retrying.`,
+          };
+        }
+
+        const cleanInput = (usernameOrEmail || '').trim();
+        const cleanPass = (password || '').trim();
+
+        if (!cleanInput || !cleanPass) {
+          return {
+            success: false,
+            error: 'Both username and password are required to sign in.',
+          };
+        }
+
+        const user = findUserByIdentifier(state.users, cleanInput);
+        const maxAttempts = 5;
+
+        // Security check: exact username and exact password matching
+        if (!user || !user.password || cleanPass !== user.password) {
+          const newFailed = (state.failedAttempts || 0) + 1;
+
+          if (newFailed >= maxAttempts) {
+            const lockoutDuration = 5 * 60 * 1000; // 5 minutes lockout
+            set({
+              failedAttempts: newFailed,
+              lockoutUntil: now + lockoutDuration,
+            });
+            return {
+              success: false,
+              error: 'Security Lockout: 5 failed login attempts. Portal locked for 5 minutes.',
+            };
+          }
+
+          set({ failedAttempts: newFailed });
+          const remaining = maxAttempts - newFailed;
+          return {
+            success: false,
+            error: `Invalid credentials. Please verify your username and password. (${remaining} attempt${remaining === 1 ? '' : 's'} remaining)`,
           };
         }
 
         if (user.status === 'inactive') {
           return {
             success: false,
-            error: 'This account has been suspended by Studio Administration.',
+            error: 'This account has been suspended by Studio Administration. Access denied.',
           };
         }
 
-        const pass = (password || '').trim();
-        const valid = user.password ? pass === user.password : false;
-
-        if (!valid) {
-          return {
-            success: false,
-            error: 'Incorrect password. Please verify your credentials.',
-          };
-        }
+        // Credentials are completely valid: reset security counters and issue session
+        set({
+          failedAttempts: 0,
+          lockoutUntil: null,
+        });
 
         get().login(user);
         return { success: true, user };

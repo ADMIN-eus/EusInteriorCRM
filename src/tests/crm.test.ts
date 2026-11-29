@@ -491,13 +491,39 @@ describe('9. Secure Authentication & URL Access Protection', () => {
     expect(state.isAuthenticated).toBe(false);
   });
 
-  test('rejects login with invalid password', () => {
-    const res = useAuthStore.getState().loginWithPassword('admin', 'wrong_password_123');
-    expect(res.success).toBe(false);
-    expect(res.error).toBe('Incorrect password. Please verify your credentials.');
+  test('rejects login with non-existent user or invalid password with attempt counter', () => {
+    // Reset any previous attempts
+    useAuthStore.setState({ failedAttempts: 0, lockoutUntil: null });
+
+    const wrongUserRes = useAuthStore.getState().loginWithPassword('nonexistent_user_999', 'admin');
+    expect(wrongUserRes.success).toBe(false);
+    expect(wrongUserRes.error).toContain('Invalid credentials');
+    expect(wrongUserRes.error).toContain('4 attempts remaining');
+
+    const wrongPassRes = useAuthStore.getState().loginWithPassword('admin', 'wrong_password_123');
+    expect(wrongPassRes.success).toBe(false);
+    expect(wrongPassRes.error).toContain('Invalid credentials');
+    expect(wrongPassRes.error).toContain('3 attempts remaining');
   });
 
-  test('successfully authenticates with valid credentials', () => {
+  test('locks out account after 5 consecutive failed login attempts', () => {
+    useAuthStore.setState({ failedAttempts: 4, lockoutUntil: null });
+
+    const lockoutRes = useAuthStore.getState().loginWithPassword('admin', 'bad_pass');
+    expect(lockoutRes.success).toBe(false);
+    expect(lockoutRes.error).toContain('Security Lockout: 5 failed login attempts');
+    expect(useAuthStore.getState().lockoutUntil).toBeGreaterThan(Date.now());
+
+    // Subsequent attempt while locked out is immediately blocked
+    const blockedRes = useAuthStore.getState().loginWithPassword('admin', 'admin');
+    expect(blockedRes.success).toBe(false);
+    expect(blockedRes.error).toContain('Security Lockout: Too many failed login attempts');
+  });
+
+  test('successfully authenticates with valid credentials once unlocked', () => {
+    // Clear lockout
+    useAuthStore.setState({ failedAttempts: 0, lockoutUntil: null });
+
     const res = useAuthStore.getState().loginWithPassword('admin', 'admin');
     expect(res.success).toBe(true);
     expect(res.user?.username).toBe('admin');

@@ -587,7 +587,7 @@ function doGet(e) {
 }
 
 /**
- * Exports current leads into Google Sheet CSV format with matching 16 columns
+ * Exports current leads into Google Sheet CSV format with matching 17 columns
  */
 export function exportToGoogleSheetCSV(leads: Lead[], followUps: FollowUp[]): string {
   const header = [
@@ -607,11 +607,12 @@ export function exportToGoogleSheetCSV(leads: Lead[], followUps: FollowUp[]): st
     'Interaction Outcome',
     'Next Action Date',
     'Interaction Summary',
+    'Lead Type',
   ];
 
   const lines = [
-    'INTERIOR DESIGN LEAD TRACKER & PIPELINE,,,,,,,,,,,,,,,',
-    '"Client Interactions, Lead Status & Pipeline Management",,,,,,,,,,,,,,,',
+    'INTERIOR DESIGN LEAD TRACKER & PIPELINE,,,,,,,,,,,,,,,,',
+    '"Client Interactions, Lead Status & Pipeline Management",,,,,,,,,,,,,,,,',
     header.join(','),
   ];
 
@@ -649,10 +650,56 @@ export function exportToGoogleSheetCSV(leads: Lead[], followUps: FollowUp[]): st
       `"${fu?.status === 'done' ? 'Completed' : 'Pending'}"`,
       `"${fu?.dueDate || ''}"`,
       `"${(fu?.note || '').replace(/"/g, '""')}"`,
+      `"${lead.source || 'Meta Ads'}"`,
     ];
 
     lines.push(row.join(','));
   }
 
   return lines.join('\n');
+}
+
+/**
+ * Pushes all leads and follow-ups to Google Sheet Apps Script webhook in batch
+ */
+export async function pushAllLeadsToGoogleSheetWebhook(
+  leads: Lead[],
+  followUps: FollowUp[],
+  webhookUrl: string
+): Promise<{ success: boolean; totalPushed: number; error?: string }> {
+  if (!webhookUrl || !webhookUrl.startsWith('http')) {
+    return { success: false, totalPushed: 0, error: 'Invalid Webhook URL' };
+  }
+
+  let successCount = 0;
+  for (const lead of leads) {
+    const fu = followUps.find((f) => f.leadId === lead.id);
+    const payload: SheetRowPayload = {
+      action: 'update',
+      leadId: lead.leadCode,
+      clientName: lead.name,
+      phone: lead.phone,
+      projectType: `${lead.propertyType} Interior`,
+      possession: lead.expectedPossessionDate || '',
+      location: lead.locality,
+      budget: `${(lead.budget / 100000).toFixed(1)} Lakhs`,
+      priority: lead.temperature === 'hot' ? 'High' : lead.temperature === 'cold' ? 'Low' : 'Medium',
+      status: lead.stage,
+      leadType: lead.source || 'Meta Ads',
+      notes: lead.requirementsNotes || '',
+      followUpStage: fu?.type === 'site_visit' ? 'Site Visit / Measurement' : 'Initial Outreach',
+      outcome: fu?.status === 'done' ? 'Completed' : 'Pending',
+      nextActionDate: fu?.dueDate || '',
+      summary: fu?.note || '',
+    };
+
+    try {
+      await pushUpdateToGoogleSheet(payload, webhookUrl);
+      successCount++;
+    } catch (e) {
+      // Continue next lead
+    }
+  }
+
+  return { success: true, totalPushed: successCount };
 }

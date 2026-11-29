@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/useAuthStore';
 import {
@@ -12,12 +12,13 @@ import {
   ShieldCheck,
   Building2,
   Phone,
+  AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { playChime } from '@/services/otpService';
 
 export function Login() {
-  const { loginWithPassword, isAuthenticated, currentUser } = useAuthStore();
+  const { loginWithPassword, isAuthenticated, currentUser, lockoutUntil, failedAttempts } = useAuthStore();
   const navigate = useNavigate();
 
   // Inputs: ONLY Username and Password (empty by default for secure access)
@@ -25,9 +26,25 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [lockoutSecs, setLockoutSecs] = useState<number>(0);
+
+  // Lockout countdown timer
+  useEffect(() => {
+    const updateCountdown = () => {
+      if (lockoutUntil && lockoutUntil > Date.now()) {
+        setLockoutSecs(Math.ceil((lockoutUntil - Date.now()) / 1000));
+      } else {
+        setLockoutSecs(0);
+      }
+    };
+
+    updateCountdown();
+    const interval = setInterval(updateCountdown, 1000);
+    return () => clearInterval(interval);
+  }, [lockoutUntil]);
 
   // If already authenticated with a valid session, redirect away from login
-  React.useEffect(() => {
+  useEffect(() => {
     if (isAuthenticated && currentUser) {
       if (currentUser.role === 'sales_executive') {
         navigate('/leads', { replace: true });
@@ -39,6 +56,11 @@ export function Login() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (lockoutSecs > 0) {
+      toast.error(`Portal temporarily locked. Please wait ${lockoutSecs} seconds.`);
+      return;
+    }
 
     if (!username.trim()) {
       toast.error('Please enter your username.');
@@ -57,6 +79,8 @@ export function Login() {
       setIsLoading(false);
 
       if (!res.success || !res.user) {
+        // Clear password on failed attempt for security
+        setPassword('');
         playChime('error');
         toast.error(res.error || 'Invalid username or password. Please try again.');
         return;
@@ -75,6 +99,8 @@ export function Login() {
       }
     }, 300);
   };
+
+  const isLockedOut = lockoutSecs > 0;
 
   return (
     <div className="min-h-screen relative flex flex-col justify-between bg-[#060608] text-[#F3EFE9] select-none font-sans overflow-x-hidden">
@@ -152,8 +178,21 @@ export function Login() {
               </div>
             </div>
 
+            {/* Lockout Warning Banner */}
+            {isLockedOut && (
+              <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 animate-bounce" />
+                <div className="leading-tight">
+                  <div className="font-bold text-rose-200">Security Lockout Active</div>
+                  <div className="text-[11px] text-rose-300/80 mt-0.5">
+                    Too many failed attempts. Try again in <span className="font-mono font-bold text-rose-200">{lockoutSecs}s</span>.
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* LOGIN FORM: ONLY USERNAME AND PASSWORD */}
-            <form onSubmit={handleSubmit} className="space-y-4 pt-2 text-left">
+            <form onSubmit={handleSubmit} className="space-y-4 pt-1 text-left">
               {/* Field 1: Username */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-white block">
@@ -163,10 +202,13 @@ export function Login() {
                   <UserIcon className="w-4 h-4 text-gold absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
+                    name="username"
+                    autoComplete="username"
                     placeholder="Enter your username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    className="w-full h-11 pl-10 pr-3 rounded-xl border border-border/80 bg-[#14141A] text-xs text-white placeholder:text-muted-text/50 focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold font-mono"
+                    disabled={isLockedOut}
+                    className="w-full h-11 pl-10 pr-3 rounded-xl border border-border/80 bg-[#14141A] text-xs text-white placeholder:text-muted-text/50 focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold font-mono disabled:opacity-50"
                     required
                     autoFocus
                   />
@@ -182,10 +224,13 @@ export function Login() {
                   <Lock className="w-4 h-4 text-gold absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="password"
+                    autoComplete="current-password"
                     placeholder="Enter your password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full h-11 pl-10 pr-10 rounded-xl border border-border/80 bg-[#14141A] text-xs text-white placeholder:text-muted-text/50 focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold font-mono"
+                    disabled={isLockedOut}
+                    className="w-full h-11 pl-10 pr-10 rounded-xl border border-border/80 bg-[#14141A] text-xs text-white placeholder:text-muted-text/50 focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold font-mono disabled:opacity-50"
                     required
                   />
                   <button
@@ -202,13 +247,18 @@ export function Login() {
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={isLoading}
-                className="btn-gold-luxe w-full py-3.5 rounded-xl text-sm font-bold shadow-gold-sm flex items-center justify-center gap-2 transition-all active:scale-[0.99] disabled:opacity-60 cursor-pointer mt-2"
+                disabled={isLoading || isLockedOut}
+                className="btn-gold-luxe w-full py-3.5 rounded-xl text-sm font-bold shadow-gold-sm flex items-center justify-center gap-2 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer mt-2"
               >
                 {isLoading ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin text-ink" />
-                    <span>Signing in...</span>
+                    <span>Verifying Credentials...</span>
+                  </>
+                ) : isLockedOut ? (
+                  <>
+                    <Lock className="w-4 h-4 text-ink stroke-[2.5]" />
+                    <span>Locked ({lockoutSecs}s)</span>
                   </>
                 ) : (
                   <>
@@ -218,6 +268,14 @@ export function Login() {
                 )}
               </button>
             </form>
+
+            {/* Single Session Security Badge */}
+            <div className="pt-2 border-t border-white/5 text-center">
+              <p className="text-[10px] text-muted-text/70 flex items-center justify-center gap-1.5 font-mono">
+                <ShieldCheck className="w-3 h-3 text-gold/70" />
+                <span>Single-Device Session Enforcement Active</span>
+              </p>
+            </div>
           </div>
         </div>
       </main>

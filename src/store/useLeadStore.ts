@@ -147,6 +147,7 @@ export const useLeadStore = create<LeadState>()(
           budget: `${(newLead.budget / 100000).toFixed(1)} Lakhs`,
           priority: newLead.temperature === 'hot' ? 'High' : 'Medium',
           status: newLead.stage,
+          leadType: newLead.source || 'Meta Ads',
           notes: newLead.requirementsNotes,
           followUpStage: 'New Lead',
           outcome: 'Pending Outreach',
@@ -193,6 +194,7 @@ export const useLeadStore = create<LeadState>()(
             budget: `${(targetLead.budget / 100000).toFixed(1)} Lakhs`,
             priority: targetLead.temperature === 'hot' ? 'High' : targetLead.temperature === 'cold' ? 'Low' : 'Medium',
             status: updates.stage || targetLead.stage,
+            leadType: targetLead.source || 'Meta Ads',
             notes: updates.requirementsNotes || targetLead.requirementsNotes,
           }).catch(() => {});
 
@@ -289,6 +291,7 @@ export const useLeadStore = create<LeadState>()(
           budget: `${(lead.budget / 100000).toFixed(1)} Lakhs`,
           priority: lead.temperature === 'hot' ? 'High' : 'Medium',
           status: newStageConfig.name,
+          leadType: lead.source || 'Meta Ads',
           notes: stageData?.lostReason || stageData?.notes || lead.requirementsNotes,
           followUpStage: newStage === 'site_visit_scheduled' ? 'Site Visit / Measurement' : newStageConfig.name,
           outcome: newStage === 'site_visit_scheduled' ? 'Site Visit Scheduled' : `Advanced to ${newStageConfig.name}`,
