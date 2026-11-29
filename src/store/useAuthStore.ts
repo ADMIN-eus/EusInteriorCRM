@@ -60,19 +60,57 @@ function findUserByIdentifier(users: User[], identifier: string): User | undefin
   });
 }
 
-const DEFAULT_ADMIN =
-  SEED_USERS.find((u) => u.email === 'rahulupadhyay0053@gmail.com') ||
-  SEED_USERS.find((u) => u.role === 'admin') ||
-  SEED_USERS[0];
+export const UNVERIFIED_GUEST: User = {
+  id: 'guest',
+  name: 'Unverified Guest',
+  title: 'Guest',
+  email: '',
+  phone: '',
+  role: 'sales_executive',
+  target: 0,
+  achieved: 0,
+};
+
+function getInitialSession(): { isAuthenticated: boolean; currentUser: User; activeSessionId: string | null } {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = sessionStorage.getItem('eus_session_token');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.userId && parsed?.sessionId && parsed?.timestamp) {
+          // Session max 24 hours
+          const isExpired = Date.now() - parsed.timestamp > 24 * 60 * 60 * 1000;
+          if (!isExpired) {
+            const user = SEED_USERS.find((u) => u.id === parsed.userId);
+            if (user && user.status !== 'inactive') {
+              return {
+                isAuthenticated: true,
+                currentUser: { ...user, currentSessionId: parsed.sessionId },
+                activeSessionId: parsed.sessionId,
+              };
+            }
+          }
+        }
+      }
+    }
+  } catch {}
+  return {
+    isAuthenticated: false,
+    currentUser: UNVERIFIED_GUEST,
+    activeSessionId: null,
+  };
+}
+
+const initialAuth = getInitialSession();
 
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
-      currentUser: DEFAULT_ADMIN, // Rahul Upadhyay (Admin)
+      currentUser: initialAuth.currentUser,
       users: SEED_USERS,
-      isAuthenticated: false,
+      isAuthenticated: initialAuth.isAuthenticated,
       activeOtp: null,
-      activeSessionId: null,
+      activeSessionId: initialAuth.activeSessionId,
       failedAttempts: 0,
       lockoutUntil: null,
 
@@ -106,6 +144,16 @@ export const useAuthStore = create<AuthState>()(
             localStorage.setItem(
               `eus_active_session_${user.id}`,
               JSON.stringify({ sessionId, timestamp: Date.now() })
+            );
+          }
+        } catch {}
+
+        // Save session strictly to sessionStorage (tab-bound, clears on browser close)
+        try {
+          if (typeof window !== 'undefined' && window.sessionStorage) {
+            sessionStorage.setItem(
+              'eus_session_token',
+              JSON.stringify({ userId: user.id, sessionId, timestamp: Date.now() })
             );
           }
         } catch {}
@@ -146,10 +194,17 @@ export const useAuthStore = create<AuthState>()(
           });
         }
 
+        try {
+          if (typeof window !== 'undefined' && window.sessionStorage) {
+            sessionStorage.removeItem('eus_session_token');
+          }
+        } catch {}
+
         set({
           isAuthenticated: false,
           activeOtp: null,
           activeSessionId: null,
+          currentUser: UNVERIFIED_GUEST,
         });
       },
 
@@ -395,9 +450,12 @@ export const useAuthStore = create<AuthState>()(
       },
 
       switchRole: (role: UserRole) => {
+        if (!get().isAuthenticated || get().currentUser.role !== 'admin') {
+          return;
+        }
         const found = get().users.find((u) => u.role === role);
         if (found) {
-          set({ currentUser: found, isAuthenticated: true });
+          set({ currentUser: found });
         }
       },
 
@@ -508,19 +566,16 @@ export const useAuthStore = create<AuthState>()(
         });
       },
 
-      resetUsers: () => set({ users: SEED_USERS, currentUser: DEFAULT_ADMIN }),
+      resetUsers: () => set({ users: SEED_USERS, currentUser: UNVERIFIED_GUEST, isAuthenticated: false }),
     }),
     {
-      name: 'eus_auth_storage_v8',
+      name: 'eus_auth_storage_v9',
       version: 1,
-      migrate: (persistedState: any) => {
-        // Enforce secure fresh login on version upgrade
-        return {
-          ...persistedState,
-          isAuthenticated: false,
-          activeSessionId: null,
-        };
-      },
+      partialize: (state) => ({
+        users: state.users,
+        failedAttempts: state.failedAttempts,
+        lockoutUntil: state.lockoutUntil,
+      }),
     }
   )
 );

@@ -19,7 +19,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, moduleName }: ProtectedRouteProps) {
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, currentUser } = useAuthStore();
   const {
     isAdmin,
     isSalesOnly,
@@ -31,7 +31,7 @@ export function ProtectedRoute({ children, moduleName }: ProtectedRouteProps) {
   } = usePermission();
   const location = useLocation();
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || !currentUser || currentUser.id === 'guest') {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 

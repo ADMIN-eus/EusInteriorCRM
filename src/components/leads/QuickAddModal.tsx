@@ -166,7 +166,7 @@ export function QuickAddModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/75 backdrop-blur-md animate-in fade-in"
@@ -174,34 +174,34 @@ export function QuickAddModal() {
       />
 
       {/* Modal Dialog */}
-      <div className="relative w-full max-w-xl bg-surface border border-gold/40 rounded-2xl shadow-luxe overflow-hidden animate-in zoom-in-95 duration-150">
+      <div className="relative w-full max-w-xl max-h-[92vh] flex flex-col bg-surface border border-gold/40 rounded-2xl shadow-luxe overflow-hidden animate-in zoom-in-95 duration-150">
         <div className="ambient-glow-gold -top-24 -right-12 opacity-30" />
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border/80 relative z-10">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-border/80 relative z-10 shrink-0">
           <div>
             <div className="flex items-center gap-2">
               <span className="text-gold font-serif text-lg">✦</span>
-              <h2 className="font-serif font-bold text-lg text-ink">Register VIP Mandate</h2>
+              <h2 className="font-serif font-bold text-base sm:text-lg text-ink">Register VIP Mandate</h2>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-gold/15 text-gold border border-gold/30 font-mono uppercase font-bold">
                 {mode === 'quick' ? 'Fast Intake' : `Step ${step}/4`}
               </span>
             </div>
-            <p className="text-xs text-muted-text mt-0.5">
+            <p className="text-[11px] sm:text-xs text-muted-text mt-0.5">
               Confidential intake for boutique architectural & turnkey execution.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setMode(mode === 'quick' ? 'full' : 'quick')}
-              className="text-xs text-bronze hover:underline font-medium px-2 py-1"
+              className="text-xs text-bronze hover:underline font-medium px-1.5 sm:px-2 py-1"
             >
-              {mode === 'quick' ? 'Full Spec Mode' : 'Quick Mode'}
+              {mode === 'quick' ? 'Full Spec' : 'Quick'}
             </button>
             <button
               onClick={handleClose}
-              className="p-1 rounded-input text-muted-text hover:text-ink"
+              className="p-1.5 rounded-input text-muted-text hover:text-ink min-h-[36px] min-w-[36px] flex items-center justify-center"
               aria-label="Close modal"
             >
               <X className="w-4 h-4" />
@@ -211,7 +211,7 @@ export function QuickAddModal() {
 
         {/* Duplicate Warning */}
         {duplicate && (
-          <div className="mx-6 mt-4 p-3 rounded-input bg-status-ochre/15 border border-status-ochre/30 flex items-start gap-2.5">
+          <div className="mx-4 sm:mx-6 mt-3 p-3 rounded-input bg-status-ochre/15 border border-status-ochre/30 flex items-start gap-2.5 shrink-0">
             <AlertCircle className="w-4 h-4 text-status-ochre shrink-0 mt-0.5" />
             <div className="text-xs text-ink">
               <p className="font-medium">Potential duplicate phone detected!</p>
@@ -223,8 +223,8 @@ export function QuickAddModal() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit}>
-          <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
+          <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
             {mode === 'quick' ? (
               // QUICK MODE: Essential 4 fields
               <>
@@ -724,7 +724,7 @@ export function QuickAddModal() {
           </div>
 
           {/* Footer Controls */}
-          <div className="flex items-center justify-between px-6 py-4 border-t border-border/80 bg-surface-subtle/40">
+          <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-t border-border/80 bg-surface-subtle/40 shrink-0">
             {mode === 'quick' ? (
               <>
                 <Button type="button" variant="outline" size="sm" onClick={handleClose}>

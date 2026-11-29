@@ -14,7 +14,7 @@ import { useUiStore } from '@/store/useUiStore';
 import { Toaster } from 'sonner';
 import { useIdleTimeout } from '@/hooks/useIdleTimeout';
 import { useSingleSession } from '@/hooks/useSingleSession';
-import { openDatabase } from '@/services/db';
+import { hydrateStoresFromDatabase } from '@/services/dataSyncService';
 
 export function AppLayout() {
   // Automatically logs out user to /login if inactive
@@ -23,9 +23,9 @@ export function AppLayout() {
   // Enforces single-device login per user account (auto-terminates older sessions on concurrent login)
   useSingleSession();
 
-  // Ensure persistent IndexedDB database is initialized
+  // Ensure persistent IndexedDB database is initialized and stores hydrated from disk and cloud
   useEffect(() => {
-    openDatabase().catch(() => {});
+    hydrateStoresFromDatabase().catch(() => {});
   }, []);
 
   const { googleSheetModalOpen, setGoogleSheetModalOpen } = useUiStore();
@@ -36,7 +36,7 @@ export function AppLayout() {
       <DesktopSidebar />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen pb-16 md:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
         {/* Mobile Sticky Top Header */}
         <MobileTopBar />
 

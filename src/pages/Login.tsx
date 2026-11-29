@@ -118,10 +118,10 @@ export function Login() {
       </div>
 
       {/* 2. Top Header Bar */}
-      <header className="relative z-10 w-full px-6 sm:px-12 py-4 flex items-center justify-between border-b border-gold/15 backdrop-blur-md bg-black/30 text-xs">
-        <div className="flex items-center gap-3">
+      <header className="relative z-10 w-full px-4 sm:px-12 py-3.5 flex items-center justify-between border-b border-gold/15 backdrop-blur-md bg-black/30 text-xs">
+        <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
-          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#C7BEAA]">
+          <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.16em] sm:tracking-[0.2em] text-[#C7BEAA]">
             EUS ARCHITECTURAL STUDIO: <strong className="text-white">PUNE HQ</strong>
           </span>
         </div>
@@ -135,7 +135,7 @@ export function Login() {
           href="https://www.eusinterior.in"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-gold hover:text-white font-mono text-[11px] tracking-wider uppercase transition-colors flex items-center gap-1.5"
+          className="text-gold hover:text-white font-mono text-[10px] sm:text-[11px] tracking-wider uppercase transition-colors flex items-center gap-1.5"
         >
           <span>www.eusinterior.in</span>
           <ExternalLink className="w-3 h-3" />
@@ -143,13 +143,13 @@ export function Login() {
       </header>
 
       {/* 3. Center Login Card (ONLY Username and Password) */}
-      <main className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-8 my-auto">
+      <main className="relative z-10 flex-1 flex items-center justify-center p-3.5 sm:p-8 my-auto">
         <div className="w-full max-w-[420px] relative">
           {/* Ethereal Glow Behind Centerpiece */}
           <div className="absolute -inset-1 rounded-3xl bg-gradient-to-b from-gold/30 via-gold/10 to-transparent opacity-60 filter blur-xl" />
 
           {/* Main Floating Glass Vault Card */}
-          <div className="relative rounded-3xl border border-gold/30 bg-[#0C0C10]/95 backdrop-blur-2xl p-7 sm:p-9 shadow-[0_24px_80px_-12px_rgba(0,0,0,0.95),0_0_50px_rgba(212,175,55,0.12)] space-y-6 overflow-hidden">
+          <div className="relative rounded-2xl sm:rounded-3xl border border-gold/30 bg-[#0C0C10]/95 backdrop-blur-2xl p-5 sm:p-9 shadow-[0_24px_80px_-12px_rgba(0,0,0,0.95),0_0_50px_rgba(212,175,55,0.12)] space-y-5 sm:space-y-6 overflow-hidden">
             {/* Top Border Hairline Shimmer */}
             <div className="absolute top-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-gold to-transparent opacity-80" />
 
@@ -208,7 +208,7 @@ export function Login() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     disabled={isLockedOut}
-                    className="w-full h-11 pl-10 pr-3 rounded-xl border border-border/80 bg-[#14141A] text-xs text-white placeholder:text-muted-text/50 focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold font-mono disabled:opacity-50"
+                    className="w-full h-11 sm:h-12 pl-10 pr-3 rounded-xl border border-border/80 bg-[#14141A] text-xs sm:text-sm text-white placeholder:text-muted-text/50 focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold font-mono disabled:opacity-50"
                     required
                     autoFocus
                   />
@@ -230,7 +230,7 @@ export function Login() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     disabled={isLockedOut}
-                    className="w-full h-11 pl-10 pr-10 rounded-xl border border-border/80 bg-[#14141A] text-xs text-white placeholder:text-muted-text/50 focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold font-mono disabled:opacity-50"
+                    className="w-full h-11 sm:h-12 pl-10 pr-10 rounded-xl border border-border/80 bg-[#14141A] text-xs sm:text-sm text-white placeholder:text-muted-text/50 focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold font-mono disabled:opacity-50"
                     required
                   />
                   <button
@@ -248,7 +248,7 @@ export function Login() {
               <button
                 type="submit"
                 disabled={isLoading || isLockedOut}
-                className="btn-gold-luxe w-full py-3.5 rounded-xl text-sm font-bold shadow-gold-sm flex items-center justify-center gap-2 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer mt-2"
+                className="btn-gold-luxe w-full py-3.5 sm:py-4 rounded-xl text-sm font-bold shadow-gold-sm flex items-center justify-center gap-2 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer mt-2 min-h-[48px]"
               >
                 {isLoading ? (
                   <>
@@ -281,7 +281,7 @@ export function Login() {
       </main>
 
       {/* 4. Sovereign Footer */}
-      <footer className="relative z-10 w-full px-6 sm:px-12 py-3 border-t border-gold/15 backdrop-blur-md bg-black/40 text-[10.5px] font-mono text-[#A8A29A] flex flex-col sm:flex-row items-center justify-between gap-2">
+      <footer className="relative z-10 w-full px-4 sm:px-12 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] border-t border-gold/15 backdrop-blur-md bg-black/40 text-[10px] sm:text-[10.5px] font-mono text-[#A8A29A] flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-2">
         <div className="flex items-center gap-2">
           <Building2 className="w-3.5 h-3.5 text-gold" />
           <span>EUS Interior Studio • Tathawade, Pune - 411033</span>

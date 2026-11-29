@@ -220,6 +220,104 @@ const LeadTableRow = React.memo(function LeadTableRow({
   );
 });
 
+// Touch-optimized Mobile Card component for iPhone 12 / Pro Max & mobile viewports
+const LeadMobileCard = React.memo(function LeadMobileCard({
+  lead,
+  isSelected,
+  currency,
+  onNavigate,
+  onOpenWhatsApp,
+}: LeadTableRowProps) {
+  const slaInfo = getLeadSlaInfo(lead);
+  const rottingInfo = getLeadRottingInfo(lead);
+
+  return (
+    <div
+      onClick={() => onNavigate(lead.id)}
+      className={cn(
+        'p-3.5 rounded-xl border border-border bg-surface transition-all active:scale-[0.99] space-y-2.5 relative cursor-pointer shadow-xs',
+        isSelected && 'border-gold/60 bg-gold/5'
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <MonogramAvatar name={lead.name} stageId={lead.stage} size="sm" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="font-serif font-bold text-sm text-ink truncate">{lead.name}</span>
+              <span className="text-[10px] font-mono text-muted-text">{lead.leadCode}</span>
+            </div>
+            <p className="text-[11px] text-muted-text truncate">
+              {lead.propertyType} • {lead.locality}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <a
+            href={`tel:${lead.phone}`}
+            onClick={(e) => e.stopPropagation()}
+            className="p-2 rounded-lg border border-border/80 bg-surface-subtle text-muted-text hover:text-ink min-h-[38px] min-w-[38px] flex items-center justify-center"
+            title="Call Client"
+          >
+            <Phone className="w-3.5 h-3.5 text-gold" />
+          </a>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenWhatsApp?.(lead);
+            }}
+            className="p-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 min-h-[38px] min-w-[38px] flex items-center justify-center"
+            title="WhatsApp"
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-[#25D366]" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between text-xs pt-1.5 border-t border-border/50">
+        <div>
+          <span className="font-serif font-bold text-gold tabular-nums text-sm">
+            {formatCurrency(lead.budget, true, currency)}
+          </span>
+          <span className="text-[10px] text-muted-text font-mono block">
+            {lead.source}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <StageBadge stageId={lead.stage} size="sm" />
+          <TemperatureBadge temperature={lead.temperature} />
+        </div>
+      </div>
+
+      {/* SLA / Rotting Alert if active */}
+      {(slaInfo.status !== 'contacted' || rottingInfo.isRotting) && (
+        <div className="flex items-center gap-1.5 text-[10px] font-mono pt-1">
+          {slaInfo.status !== 'contacted' && (
+            <span
+              className={cn(
+                'px-1.5 py-0.5 rounded border',
+                slaInfo.status === 'breached'
+                  ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                  : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+              )}
+            >
+              SLA: {slaInfo.label}
+            </span>
+          )}
+          {rottingInfo.isRotting && (
+            <span className="px-1.5 py-0.5 rounded border bg-rose-500/15 text-rose-400 border-rose-500/30">
+              Rotting ({rottingInfo.daysInactive}d)
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+
 export function Leads() {
   const {
     leads,
@@ -677,10 +775,31 @@ export function Leads() {
 
       {/* 4. Table or Kanban Board */}
       {leadsViewMode === 'list' ? (
-        // TABLE VIEW
-        <div className="card-luxe overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+        <>
+          {filteredLeads.length > 0 && (
+            <div className="space-y-2.5 md:hidden">
+              {filteredLeads.map((lead) => (
+                <LeadMobileCard
+                  key={lead.id}
+                  lead={lead}
+                  isSelected={selectedLeadSet.has(lead.id)}
+                  assignee={userMap.get(lead.assignedTo)}
+                  currency={currency}
+                  onToggleSelect={toggleSelectLead}
+                  onNavigate={handleNavigateToLead}
+                  onOpenWhatsApp={(targetLead) => {
+                    setWhatsAppLead(targetLead);
+                    setIsWhatsAppOpen(true);
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* TABLE VIEW (Tablet & Desktop, or Empty State) */}
+          <div className={cn('card-luxe overflow-hidden', filteredLeads.length > 0 && 'hidden md:block')}>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-border/80 bg-surface-subtle/60 text-[10px] uppercase font-mono tracking-wider text-muted-text font-semibold">
                   <th className="py-3 px-4 w-10 text-center">
@@ -768,6 +887,7 @@ export function Leads() {
             </table>
           </div>
         </div>
+        </>
       ) : (
         // KANBAN RUNWAY VIEW
         <div className="flex gap-4 overflow-x-auto pb-6 scrollbar-thin pt-1">
