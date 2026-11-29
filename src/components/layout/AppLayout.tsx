@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { DesktopSidebar } from './DesktopSidebar';
 import { MobileTopBar } from './MobileTopBar';
@@ -14,6 +14,7 @@ import { useUiStore } from '@/store/useUiStore';
 import { Toaster } from 'sonner';
 import { useIdleTimeout } from '@/hooks/useIdleTimeout';
 import { useSingleSession } from '@/hooks/useSingleSession';
+import { openDatabase } from '@/services/db';
 
 export function AppLayout() {
   // Automatically logs out user to /login if inactive
@@ -21,6 +22,11 @@ export function AppLayout() {
 
   // Enforces single-device login per user account (auto-terminates older sessions on concurrent login)
   useSingleSession();
+
+  // Ensure persistent IndexedDB database is initialized
+  useEffect(() => {
+    openDatabase().catch(() => {});
+  }, []);
 
   const { googleSheetModalOpen, setGoogleSheetModalOpen } = useUiStore();
 

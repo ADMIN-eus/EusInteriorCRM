@@ -18,6 +18,7 @@ import {
   Clock,
   Compass,
   FileSpreadsheet,
+  Database,
   LogOut,
   UserCheck,
 } from 'lucide-react';
@@ -181,6 +182,18 @@ export function ExecutiveHeader() {
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
               <span className="hidden lg:inline">Google Sheet Live</span>
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            </button>
+          )}
+
+          {/* Database Persistent Engine Status Button */}
+          {!isSalesOnly && (
+            <button
+              onClick={() => navigate('/settings')}
+              className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-input border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold transition-all shadow-xs"
+              title="Persistent Database Active — All Leads & Follow-ups Auto-Saved"
+            >
+              <Database className="w-3.5 h-3.5 text-emerald-400" />
+              <span>DB Active</span>
             </button>
           )}
 

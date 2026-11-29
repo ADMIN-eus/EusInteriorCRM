@@ -28,6 +28,7 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { DEFAULT_SHEET_ID, GOOGLE_SHEET_EDIT_URL } from '@/services/googleSheetService';
+import { DatabaseStatusCard } from '@/components/database/DatabaseStatusCard';
 import { SupabaseConfigCard } from '@/components/database/SupabaseConfigCard';
 
 export function Settings() {
@@ -210,6 +211,9 @@ export function Settings() {
           </div>
         </div>
       </div>
+
+      {/* 2a. Client-Side Persistent Database (IndexedDB) */}
+      <DatabaseStatusCard />
 
       {/* 2b. Cloud Database (Supabase PostgreSQL) Console */}
       <SupabaseConfigCard />

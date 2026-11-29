@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { Project, ProjectMilestone, PaymentScheduleItem, SiteUpdate } from '@/types';
 import { SEED_PROJECTS } from '@/data/seed';
 import { formatISO } from 'date-fns';
+import { saveProjectToDb } from '@/services/db';
 
 interface ProjectState {
   projects: Project[];
@@ -25,6 +26,7 @@ export const useProjectStore = create<ProjectState>()(
         set((state) => ({
           projects: [project, ...state.projects],
         }));
+        saveProjectToDb(project).catch(() => {});
       },
 
       getProjectById: (id) => {

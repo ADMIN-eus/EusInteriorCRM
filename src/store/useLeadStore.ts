@@ -14,6 +14,17 @@ import {
   deleteLeadFromSupabase,
   pushActivityToSupabase,
 } from '@/services/supabaseService';
+import {
+  saveLeadToDb,
+  saveLeadsToDb,
+  deleteLeadFromDb,
+  deleteLeadsFromDb,
+  clearAllLeadsFromDb,
+  saveActivityToDb,
+  clearAllActivitiesFromDb,
+  getAllLeadsFromDb,
+  getAllActivitiesFromDb,
+} from '@/services/db';
 import { useFollowUpStore } from '@/store/useFollowUpStore';
 
 const initialFilters: LeadFilters = {
@@ -143,6 +154,9 @@ export const useLeadStore = create<LeadState>()(
           summary: newLead.requirementsNotes,
         }).catch(() => {});
 
+        // Save immediately to persistent IndexedDB database
+        saveLeadToDb(newLead).catch(() => {});
+
         // Background dispatch to Supabase Cloud DB
         pushLeadToSupabase(newLead).catch(() => {});
 
@@ -162,9 +176,11 @@ export const useLeadStore = create<LeadState>()(
           }),
         }));
 
-        // Background dispatch to Google Sheet Webhook & Supabase
+        // Background dispatch to Database, Google Sheet Webhook & Supabase
         const targetLead = get().leads.find((l) => l.id === id);
         if (targetLead) {
+          saveLeadToDb(targetLead).catch(() => {});
+
           pushUpdateToGoogleSheet({
             action: 'update',
             leadId: targetLead.leadCode,
@@ -188,6 +204,7 @@ export const useLeadStore = create<LeadState>()(
         set((state) => ({
           leads: state.leads.filter((l) => l.id !== id),
         }));
+        deleteLeadToDb: deleteLeadFromDb(id).catch(() => {});
         deleteLeadFromSupabase(id).catch(() => {});
       },
 
@@ -196,6 +213,7 @@ export const useLeadStore = create<LeadState>()(
         set((state) => ({
           leads: state.leads.filter((l) => !idSet.has(l.id)),
         }));
+        deleteLeadsFromDb(ids).catch(() => {});
         ids.forEach((id) => deleteLeadFromSupabase(id).catch(() => {}));
       },
 
@@ -207,6 +225,8 @@ export const useLeadStore = create<LeadState>()(
           sheetLeadsCount: 0,
         });
         useFollowUpStore.getState().resetData();
+        clearAllLeadsFromDb().catch(() => {});
+        clearAllActivitiesFromDb().catch(() => {});
         currentLeads.forEach((l) => deleteLeadFromSupabase(l.id).catch(() => {}));
       },
 
@@ -278,6 +298,7 @@ export const useLeadStore = create<LeadState>()(
 
         const updatedLead = get().leads.find((l) => l.id === id);
         if (updatedLead) {
+          saveLeadToDb(updatedLead).catch(() => {});
           pushLeadToSupabase(updatedLead).catch(() => {});
         }
       },
@@ -299,6 +320,7 @@ export const useLeadStore = create<LeadState>()(
           ),
         }));
 
+        saveActivityToDb(newActivity).catch(() => {});
         pushActivityToSupabase(newActivity).catch(() => {});
       },
 
@@ -310,7 +332,9 @@ export const useLeadStore = create<LeadState>()(
         set((state) => {
           const cleanExisting = state.leads.filter((l) => !l.id.startsWith('lead-'));
           if (options.replace) {
-            return { leads: newLeads.filter((l) => !l.id.startsWith('lead-')) };
+            const finalLeads = newLeads.filter((l) => !l.id.startsWith('lead-'));
+            saveLeadsToDb(finalLeads).catch(() => {});
+            return { leads: finalLeads };
           }
           const existingIds = new Set(cleanExisting.map((l) => l.id));
           const existingPhones = new Set(
@@ -323,8 +347,10 @@ export const useLeadStore = create<LeadState>()(
             return !existingIds.has(l.id) && (!p || !existingPhones.has(p));
           });
 
+          const combined = [...toAdd, ...cleanExisting];
+          saveLeadsToDb(combined).catch(() => {});
           return {
-            leads: [...toAdd, ...cleanExisting],
+            leads: combined,
           };
         });
       },
@@ -375,6 +401,8 @@ export const useLeadStore = create<LeadState>()(
           sheetLeadsCount: 0,
         });
         useFollowUpStore.getState().resetData();
+        clearAllLeadsFromDb().catch(() => {});
+        clearAllActivitiesFromDb().catch(() => {});
         // Clear local storage entries
         try {
           localStorage.removeItem('eus_lead_storage');

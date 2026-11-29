@@ -614,6 +614,38 @@ describe('16. Manual Lead Price & Valuation Support', () => {
   });
 });
 
+describe('17. Enterprise Database Persistence Engine (IndexedDB & Local State)', () => {
+  test('validates database API contract functions exist and are callable', async () => {
+    const db = await import('@/services/db');
+
+    expect(typeof db.openDatabase).toBe('function');
+    expect(typeof db.saveLeadToDb).toBe('function');
+    expect(typeof db.saveFollowUpToDb).toBe('function');
+    expect(typeof db.saveActivityToDb).toBe('function');
+    expect(typeof db.saveQuotationToDb).toBe('function');
+    expect(typeof db.saveProjectToDb).toBe('function');
+    expect(typeof db.getDatabaseStats).toBe('function');
+    expect(typeof db.exportFullDatabaseDump).toBe('function');
+    expect(typeof db.importFullDatabaseDump).toBe('function');
+  });
+
+  test('safely handles database operations when IndexedDB is not in global window', async () => {
+    const { getDatabaseStats, exportFullDatabaseDump } = await import('@/services/db');
+
+    const stats = await getDatabaseStats();
+    expect(stats).toBeDefined();
+    expect(typeof stats.leadsCount).toBe('number');
+    expect(typeof stats.followUpsCount).toBe('number');
+
+    const dump = await exportFullDatabaseDump();
+    expect(dump).toBeDefined();
+    expect(dump.version).toBe(1);
+    expect(Array.isArray(dump.leads)).toBe(true);
+    expect(Array.isArray(dump.followUps)).toBe(true);
+  });
+});
+
+
 
 
 

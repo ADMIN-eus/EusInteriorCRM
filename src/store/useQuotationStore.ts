@@ -4,6 +4,7 @@ import { Quotation, QuotationStatus } from '@/types';
 import { SEED_QUOTATIONS } from '@/data/seed';
 import { formatISO } from 'date-fns';
 import { pushQuotationToSupabase } from '@/services/supabaseService';
+import { saveQuotationToDb } from '@/services/db';
 
 interface QuotationState {
   quotations: Quotation[];
@@ -31,6 +32,7 @@ export const useQuotationStore = create<QuotationState>()(
         set((state) => ({
           quotations: [newQuote, ...state.quotations],
         }));
+        saveQuotationToDb(newQuote).catch(() => {});
         pushQuotationToSupabase(newQuote).catch(() => {});
         return newQuote;
       },
