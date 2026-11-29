@@ -15,6 +15,7 @@ const Projects = lazy(() => import('@/pages/Projects').then((m) => ({ default: m
 const Team = lazy(() => import('@/pages/Team').then((m) => ({ default: m.Team })));
 const Reports = lazy(() => import('@/pages/Reports').then((m) => ({ default: m.Reports })));
 const Settings = lazy(() => import('@/pages/Settings').then((m) => ({ default: m.Settings })));
+const AuditLogs = lazy(() => import('@/pages/AuditLogs').then((m) => ({ default: m.AuditLogs })));
 const Login = lazy(() => import('@/pages/Login').then((m) => ({ default: m.Login })));
 const NotFound = lazy(() => import('@/pages/NotFound').then((m) => ({ default: m.NotFound })));
 
@@ -207,6 +208,14 @@ export function App() {
                 element={
                   <ProtectedRoute moduleName="settings">
                     <Settings />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="audit-logs"
+                element={
+                  <ProtectedRoute moduleName="audit-logs">
+                    <AuditLogs />
                   </ProtectedRoute>
                 }
               />

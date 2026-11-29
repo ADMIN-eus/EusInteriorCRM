@@ -400,3 +400,27 @@ export interface LeadFilters {
   sortOrder: 'asc' | 'desc';
   savedView?: 'all' | 'hot_this_week' | 'untouched_3days' | 'site_visits_pending' | 'high_value' | 'my_leads';
 }
+
+// -----------------------------------------------------------------------------
+// System Audit Logs (Admin Only)
+// -----------------------------------------------------------------------------
+export type AuditAction = 'create' | 'update' | 'delete' | 'auth' | 'export' | 'import' | 'sync' | 'security';
+export type AuditCategory = 'lead' | 'followup' | 'quotation' | 'project' | 'auth' | 'system';
+export type AuditSeverity = 'info' | 'warning' | 'danger' | 'success';
+
+export interface AuditLog {
+  id: string;
+  timestamp: string;
+  action: AuditAction;
+  category: AuditCategory;
+  severity: AuditSeverity;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  title: string;
+  description: string;
+  targetId?: string;
+  targetName?: string;
+  metadata?: Record<string, any>;
+  ipOrDevice?: string;
+}

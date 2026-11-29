@@ -26,6 +26,7 @@ import {
   getAllActivitiesFromDb,
 } from '@/services/db';
 import { useFollowUpStore } from '@/store/useFollowUpStore';
+import { auditLog } from '@/store/useAuditStore';
 
 const initialFilters: LeadFilters = {
   search: '',
@@ -158,6 +159,24 @@ export const useLeadStore = create<LeadState>()(
         // Save immediately to persistent IndexedDB database
         saveLeadToDb(newLead).catch(() => {});
 
+        // Audit Trail: Record lead creation for Admin
+        auditLog({
+          action: 'create',
+          category: 'lead',
+          severity: 'success',
+          title: `New Lead Created: ${newLead.name}`,
+          description: `Added client ${newLead.name} (${newLead.propertyType}, ₹${(newLead.budget / 100000).toFixed(1)}L, ${newLead.locality}) via ${newLead.source}.`,
+          targetId: newLead.id,
+          targetName: newLead.name,
+          metadata: {
+            leadCode: newLead.leadCode,
+            phone: newLead.phone,
+            budget: newLead.budget,
+            source: newLead.source,
+            propertyType: newLead.propertyType,
+          },
+        });
+
         // Background dispatch to Supabase Cloud DB
         pushLeadToSupabase(newLead).catch(() => {});
 
@@ -182,6 +201,18 @@ export const useLeadStore = create<LeadState>()(
         if (targetLead) {
           saveLeadToDb(targetLead).catch(() => {});
 
+          // Audit Trail: Record lead updates
+          auditLog({
+            action: 'update',
+            category: 'lead',
+            severity: 'info',
+            title: `Lead Updated: ${targetLead.name}`,
+            description: `${actorName} updated lead fields (${Object.keys(updates).join(', ')}) for ${targetLead.name} (${targetLead.leadCode}).`,
+            targetId: targetLead.id,
+            targetName: targetLead.name,
+            metadata: updates,
+          });
+
           pushUpdateToGoogleSheet({
             action: 'update',
             leadId: targetLead.leadCode,
@@ -203,15 +234,41 @@ export const useLeadStore = create<LeadState>()(
       },
 
       deleteLead: (id: string) => {
+        const target = get().leads.find((l) => l.id === id);
+        if (target) {
+          // Audit Trail: Prominent delete record with full lead snapshot
+          auditLog({
+            action: 'delete',
+            category: 'lead',
+            severity: 'danger',
+            title: `Lead Deleted: ${target.name} (${target.leadCode})`,
+            description: `Permanently removed client ${target.name} (Phone: ${target.phone}, Budget: ₹${(target.budget / 100000).toFixed(1)}L, ${target.propertyType}, ${target.locality}) from system database.`,
+            targetId: target.id,
+            targetName: target.name,
+            metadata: target,
+          });
+        }
+
         set((state) => ({
           leads: state.leads.filter((l) => l.id !== id),
         }));
-        deleteLeadToDb: deleteLeadFromDb(id).catch(() => {});
+        deleteLeadFromDb(id).catch(() => {});
         deleteLeadFromSupabase(id).catch(() => {});
       },
 
       deleteLeads: (ids: string[]) => {
         const idSet = new Set(ids);
+        const deletedTargets = get().leads.filter((l) => idSet.has(l.id));
+
+        auditLog({
+          action: 'delete',
+          category: 'lead',
+          severity: 'danger',
+          title: `Batch Delete: ${ids.length} Leads Removed`,
+          description: `Deleted ${ids.length} leads: ${deletedTargets.map((l) => `${l.name} (${l.leadCode})`).slice(0, 5).join(', ')}${ids.length > 5 ? '...' : ''}.`,
+          metadata: { deletedCount: ids.length, deletedIds: ids, deletedLeads: deletedTargets },
+        });
+
         set((state) => ({
           leads: state.leads.filter((l) => !idSet.has(l.id)),
         }));
@@ -221,6 +278,15 @@ export const useLeadStore = create<LeadState>()(
 
       clearAllLeads: () => {
         const currentLeads = get().leads;
+        auditLog({
+          action: 'delete',
+          category: 'system',
+          severity: 'danger',
+          title: `EMERGENCY PURGE: All ${currentLeads.length} Leads Cleared`,
+          description: `All lead records and follow-ups were cleared from the CRM database.`,
+          metadata: { previousLeadCount: currentLeads.length },
+        });
+
         set({
           leads: [],
           activities: [],
@@ -276,6 +342,20 @@ export const useLeadStore = create<LeadState>()(
           outcome: `Moved to ${newStageConfig.name}`,
           remark,
           metadata: stageData,
+        });
+
+        // Audit Trail: Record stage progression
+        auditLog({
+          action: 'update',
+          category: 'lead',
+          severity: newStage === 'lost' ? 'warning' : newStage === 'booking_token' ? 'success' : 'info',
+          title: `Stage Change: ${lead.name} -> ${newStageConfig.name}`,
+          description: `${actor.name} moved ${lead.name} (${lead.leadCode}) from ${oldStageConfig.name} to ${newStageConfig.name}. ${remark}`,
+          targetId: lead.id,
+          targetName: lead.name,
+          actorId: actor.id,
+          actorName: actor.name,
+          metadata: { oldStage: lead.stage, newStage, stageData },
         });
 
         // Background dispatch to Google Sheet Webhook
@@ -367,6 +447,14 @@ export const useLeadStore = create<LeadState>()(
               get().importSheetLeads(result.leads, { replace: true });
               useFollowUpStore.getState().importFollowUps(result.followUps, { replace: true });
             }
+            auditLog({
+              action: 'sync',
+              category: 'system',
+              severity: 'info',
+              title: 'Google Sheet Synchronized',
+              description: `Synchronized ${result.leads.length} leads and ${result.followUps.length} follow-ups from Google Sheet ${sheetId}.`,
+              metadata: { leadsCount: result.leads.length, followUpsCount: result.followUps.length },
+            });
             set({
               isSheetSyncing: false,
               lastSheetSync: result.syncTimestamp,

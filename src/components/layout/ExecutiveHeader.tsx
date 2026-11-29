@@ -14,6 +14,7 @@ import {
   Moon,
   Sun,
   Shield,
+  ShieldAlert,
   Layers,
   Clock,
   Compass,
@@ -67,7 +68,7 @@ const WorldClocksTicker = React.memo(function WorldClocksTicker() {
 export function ExecutiveHeader() {
   const navigate = useNavigate();
   const { currentUser, logout } = useAuthStore();
-  const { isSalesOnly } = usePermission();
+  const { isSalesOnly, isAdmin } = usePermission();
   const {
     theme,
     setTheme,
@@ -194,6 +195,18 @@ export function ExecutiveHeader() {
             >
               <Database className="w-3.5 h-3.5 text-emerald-400" />
               <span>DB Active</span>
+            </button>
+          )}
+
+          {/* Admin Audit Logs Quick Shortcut - Strictly Admin Only */}
+          {isAdmin && (
+            <button
+              onClick={() => navigate('/audit-logs')}
+              className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-input border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold transition-all shadow-xs"
+              title="Forensic Audit Logs — Admin Only Surveillance"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
+              <span>Audit Logs</span>
             </button>
           )}
 

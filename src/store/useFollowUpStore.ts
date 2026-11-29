@@ -13,6 +13,7 @@ import {
 import { pushUpdateToGoogleSheet } from '@/services/googleSheetService';
 import { useLeadStore } from '@/store/useLeadStore';
 import { getStageConfig } from '@/lib/pipeline';
+import { auditLog } from '@/store/useAuditStore';
 
 export interface CompleteFollowUpData {
   completedBy: string;          // userId
@@ -63,6 +64,17 @@ export const useFollowUpStore = create<FollowUpState>()(
         // Background sync to Google Sheet / Excel
         const lead = useLeadStore.getState().getLeadById(data.leadId);
         if (lead) {
+          auditLog({
+            action: 'create',
+            category: 'followup',
+            severity: 'info',
+            title: `Follow-up Scheduled: ${lead.name}`,
+            description: `Scheduled ${data.type === 'site_visit' ? 'Site Visit / Measurement' : 'Client Touchpoint'} on ${data.dueDate} (${data.time || 'General'}) for ${lead.name}. Note: ${data.note || 'None'}.`,
+            targetId: lead.id,
+            targetName: lead.name,
+            metadata: newFu,
+          });
+
           pushUpdateToGoogleSheet({
             action: 'update',
             leadId: lead.leadCode,
@@ -110,6 +122,19 @@ export const useFollowUpStore = create<FollowUpState>()(
           pushFollowUpToSupabase(updated).catch(() => {});
           const lead = useLeadStore.getState().getLeadById(updated.leadId);
           if (lead) {
+            auditLog({
+              action: 'update',
+              category: 'followup',
+              severity: 'success',
+              title: `Follow-up Completed: ${lead.name}`,
+              description: `${data?.completedByName || 'Agent'} completed touchpoint for ${lead.name}. Summary: ${data?.outcomeSummary || 'Done'}.`,
+              targetId: lead.id,
+              targetName: lead.name,
+              actorId: data?.completedBy,
+              actorName: data?.completedByName,
+              metadata: { followUpId: id, outcome: data?.outcomeSummary },
+            });
+
             pushUpdateToGoogleSheet({
               action: 'update',
               leadId: lead.leadCode,
@@ -152,6 +177,17 @@ export const useFollowUpStore = create<FollowUpState>()(
           pushFollowUpToSupabase(updated).catch(() => {});
           const lead = useLeadStore.getState().getLeadById(updated.leadId);
           if (lead) {
+            auditLog({
+              action: 'update',
+              category: 'followup',
+              severity: 'warning',
+              title: `Follow-up Rescheduled: ${lead.name}`,
+              description: `Rescheduled follow-up for ${lead.name} to ${newDate}${newTime ? ` at ${newTime}` : ''}. Reason: ${reason || 'Client request'}.`,
+              targetId: lead.id,
+              targetName: lead.name,
+              metadata: { followUpId: id, newDate, newTime, reason },
+            });
+
             pushUpdateToGoogleSheet({
               action: 'update',
               leadId: lead.leadCode,
@@ -175,6 +211,18 @@ export const useFollowUpStore = create<FollowUpState>()(
       },
 
       deleteFollowUp: (id) => {
+        const target = get().followUps.find((f) => f.id === id);
+        if (target) {
+          auditLog({
+            action: 'delete',
+            category: 'followup',
+            severity: 'warning',
+            title: `Follow-up Removed`,
+            description: `Deleted ${target.type} follow-up scheduled for ${target.dueDate} (Note: ${target.note || 'None'}).`,
+            targetId: target.leadId,
+            metadata: target,
+          });
+        }
         set((state) => ({
           followUps: state.followUps.filter((f) => f.id !== id),
         }));

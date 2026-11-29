@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { User, UserRole, UserPermissions } from '@/types';
 import { SEED_USERS } from '@/data/seed';
+import { auditLog } from '@/store/useAuditStore';
 
 export interface ActiveOtpState {
   code: string;
@@ -116,9 +117,35 @@ export const useAuthStore = create<AuthState>()(
           activeOtp: null,
           users: state.users.map((u) => (u.id === user.id ? updatedUser : u)),
         }));
+
+        auditLog({
+          action: 'auth',
+          category: 'auth',
+          severity: 'success',
+          title: `User Signed In: ${user.name}`,
+          description: `${user.name} (${user.role.toUpperCase()}) authenticated successfully via password. Single-device session token active.`,
+          actorId: user.id,
+          actorName: user.name,
+          actorRole: user.role,
+          metadata: { sessionId, role: user.role, email: user.email },
+        });
       },
 
       logout: () => {
+        const user = get().currentUser;
+        if (user) {
+          auditLog({
+            action: 'auth',
+            category: 'auth',
+            severity: 'info',
+            title: `User Signed Out: ${user.name}`,
+            description: `${user.name} (${user.role.toUpperCase()}) closed session and logged out.`,
+            actorId: user.id,
+            actorName: user.name,
+            actorRole: user.role,
+          });
+        }
+
         set({
           isAuthenticated: false,
           activeOtp: null,
@@ -294,6 +321,19 @@ export const useAuthStore = create<AuthState>()(
               failedAttempts: newFailed,
               lockoutUntil: now + lockoutDuration,
             });
+
+            auditLog({
+              action: 'security',
+              category: 'auth',
+              severity: 'danger',
+              title: 'CRITICAL: Portal Lockout Triggered',
+              description: `5 consecutive failed login attempts detected on identifier "${cleanInput}". Access locked for 5 minutes.`,
+              actorId: 'security-sentinel',
+              actorName: cleanInput || 'Unknown User',
+              actorRole: 'unauthenticated',
+              metadata: { failedAttempts: newFailed, lockoutDurationMs: lockoutDuration },
+            });
+
             return {
               success: false,
               error: 'Security Lockout: 5 failed login attempts. Portal locked for 5 minutes.',
@@ -302,6 +342,19 @@ export const useAuthStore = create<AuthState>()(
 
           set({ failedAttempts: newFailed });
           const remaining = maxAttempts - newFailed;
+
+          auditLog({
+            action: 'security',
+            category: 'auth',
+            severity: 'warning',
+            title: 'Failed Login Attempt',
+            description: `Failed login attempt for identifier "${cleanInput}". (${remaining} attempt${remaining === 1 ? '' : 's'} remaining)`,
+            actorId: 'guest',
+            actorName: cleanInput || 'Unknown User',
+            actorRole: 'unauthenticated',
+            metadata: { identifier: cleanInput, remainingAttempts: remaining },
+          });
+
           return {
             success: false,
             error: `Invalid credentials. Please verify your username and password. (${remaining} attempt${remaining === 1 ? '' : 's'} remaining)`,

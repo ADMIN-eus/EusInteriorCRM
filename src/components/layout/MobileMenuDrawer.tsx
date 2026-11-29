@@ -12,6 +12,7 @@ import {
   Sun,
   RotateCcw,
   Shield,
+  ShieldAlert,
   LogOut,
   Kanban,
 } from 'lucide-react';
@@ -62,6 +63,7 @@ export function MobileMenuDrawer() {
         ...(canViewReports ? [{ to: '/reports', label: 'Reports & Analytics', icon: BarChart3 }] : []),
         ...(isAdmin ? [{ to: '/team', label: 'Team & User Access', icon: Users }] : []),
         ...(isAdmin ? [{ to: '/settings', label: 'CRM Settings', icon: Settings }] : []),
+        ...(isAdmin ? [{ to: '/audit-logs', label: 'System Audit Logs', icon: ShieldAlert }] : []),
       ];
 
   return (

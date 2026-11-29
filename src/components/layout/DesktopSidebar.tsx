@@ -10,6 +10,7 @@ import {
   Users,
   BarChart3,
   Settings,
+  ShieldAlert,
   Plus,
   Moon,
   Sun,
@@ -42,6 +43,7 @@ export function DesktopSidebar() {
     setCommandPaletteOpen,
   } = useUiStore();
   const {
+    isAdmin,
     canViewReports,
     canManageTeam,
     canAccessDashboard,
@@ -166,6 +168,17 @@ export function DesktopSidebar() {
                 label: 'CRM Settings',
                 icon: Settings,
                 badge: null,
+              },
+            ]
+          : []),
+        ...(isAdmin
+          ? [
+              {
+                to: '/audit-logs',
+                label: 'System Audit Logs',
+                icon: ShieldAlert,
+                badge: 'Admin',
+                badgeVariant: 'gold',
               },
             ]
           : []),

@@ -5,7 +5,17 @@ import { usePermission } from '@/hooks/usePermission';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
-  moduleName?: 'dashboard' | 'leads' | 'quotations' | 'followups' | 'calendar' | 'projects' | 'team' | 'reports' | 'settings';
+  moduleName?:
+    | 'dashboard'
+    | 'leads'
+    | 'quotations'
+    | 'followups'
+    | 'calendar'
+    | 'projects'
+    | 'team'
+    | 'reports'
+    | 'settings'
+    | 'audit-logs';
 }
 
 export function ProtectedRoute({ children, moduleName }: ProtectedRouteProps) {
@@ -25,8 +35,8 @@ export function ProtectedRoute({ children, moduleName }: ProtectedRouteProps) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // Admin Panels: Team Management and Settings (Strictly Admin / Owner Only)
-  if ((moduleName === 'team' || moduleName === 'settings') && !isAdmin) {
+  // Admin Panels: Team Management, Settings, and System Audit Logs (Strictly Admin / Owner Only)
+  if ((moduleName === 'team' || moduleName === 'settings' || moduleName === 'audit-logs') && !isAdmin) {
     return <Navigate to="/leads" replace />;
   }
 

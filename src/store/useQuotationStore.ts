@@ -5,6 +5,7 @@ import { SEED_QUOTATIONS } from '@/data/seed';
 import { formatISO } from 'date-fns';
 import { pushQuotationToSupabase } from '@/services/supabaseService';
 import { saveQuotationToDb } from '@/services/db';
+import { auditLog } from '@/store/useAuditStore';
 
 interface QuotationState {
   quotations: Quotation[];
@@ -34,6 +35,17 @@ export const useQuotationStore = create<QuotationState>()(
         }));
         saveQuotationToDb(newQuote).catch(() => {});
         pushQuotationToSupabase(newQuote).catch(() => {});
+
+        auditLog({
+          action: 'create',
+          category: 'quotation',
+          severity: 'info',
+          title: `Quotation Generated: ${newQuote.title || 'Estimate'} (v${newQuote.version})`,
+          description: `Generated BOQ estimate for ${newQuote.leadName} for ₹${(newQuote.total || 0).toLocaleString('en-IN')} (Discount: ${newQuote.discountPercent}%).`,
+          targetId: newQuote.leadId,
+          metadata: { title: newQuote.title, total: newQuote.total, leadId: newQuote.leadId },
+        });
+
         return newQuote;
       },
 
