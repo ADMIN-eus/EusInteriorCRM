@@ -16,11 +16,18 @@ import { getStageConfig } from '@/lib/pipeline';
 import { auditLog } from '@/store/useAuditStore';
 
 export interface CompleteFollowUpData {
-  completedBy: string;          // userId
-  completedByName: string;      // user's name
+  completedBy?: string;          // userId
+  completedByName?: string;      // user's name
   outcomeSummary?: string;      // what was discussed / outcome
   sentimentScore?: FollowUp['sentimentScore'];
   stageAtCompletion?: StageId;  // lead's current stage
+  visitAttendeeId?: string;
+  visitAttendeeName?: string;
+  visitFeedback?: string;
+  clientFeedback?: string;
+  siteObservations?: string;
+  measurementsTaken?: boolean;
+  nextVisitAction?: string;
 }
 
 export interface RescheduleData {
