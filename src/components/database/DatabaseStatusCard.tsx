@@ -18,7 +18,6 @@ import { useProjectStore } from '@/store/useProjectStore';
 import {
   getDatabaseStats,
   exportFullDatabaseDump,
-  importFullDatabaseDump,
   saveLeadsToDb,
   saveFollowUpsToDb,
   saveActivitiesToDb,
@@ -26,6 +25,7 @@ import {
   saveProjectsToDb,
   DatabaseStats,
 } from '@/services/db';
+import { restoreCompleteBackup } from '@/services/dataSyncService';
 
 export function DatabaseStatusCard() {
   const [stats, setStats] = useState<DatabaseStats>({
@@ -115,18 +115,10 @@ export function DatabaseStatusCard() {
       try {
         const text = event.target?.result as string;
         const dump = JSON.parse(text);
-        await importFullDatabaseDump(dump);
-
-        if (dump.leads && dump.leads.length > 0) {
-          useLeadStore.getState().importSheetLeads(dump.leads, { replace: true });
-        }
-        if (dump.followUps && dump.followUps.length > 0) {
-          useFollowUpStore.getState().importFollowUps(dump.followUps, { replace: true });
-        }
-
+        const result = await restoreCompleteBackup(dump);
         await refreshStats();
-        toast.success('Database Restored Successfully!', {
-          description: `Restored ${dump.leads?.length || 0} leads and ${dump.followUps?.length || 0} follow-ups from backup.`,
+        toast.success('Database Restored Successfully Across All Devices!', {
+          description: `Restored ${result.leadsCount} leads, ${result.followUpsCount} follow-ups, ${result.projectsCount} projects, and ${result.quotationsCount} quotations.`,
         });
       } catch (err: any) {
         toast.error('Failed to parse backup file', {

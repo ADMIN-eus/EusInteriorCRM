@@ -126,10 +126,18 @@ export async function testSupabaseConnection(): Promise<{ success: boolean; late
       message: `Successfully connected to EUS Supabase DB (${latencyMs}ms latency).`,
     };
   } catch (err: any) {
+    const isHostUnreachable =
+      err?.message?.includes('Failed to fetch') ||
+      err?.message?.includes('ENOTFOUND') ||
+      err?.message?.includes('NetworkError') ||
+      err?.name === 'TypeError';
+
     return {
       success: false,
       latencyMs: 0,
-      message: err.message || 'Network connection failed.',
+      message: isHostUnreachable
+        ? 'Could not reach Supabase host. Note: Free-tier Supabase projects automatically pause after inactivity, or the URL is invalid. Check supabase.com/dashboard to unpause, or paste your active Supabase URL and key below.'
+        : err.message || 'Network connection failed.',
     };
   }
 }

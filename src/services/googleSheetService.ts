@@ -611,8 +611,6 @@ export function exportToGoogleSheetCSV(leads: Lead[], followUps: FollowUp[]): st
   ];
 
   const lines = [
-    'INTERIOR DESIGN LEAD TRACKER & PIPELINE,,,,,,,,,,,,,,,,',
-    '"Client Interactions, Lead Status & Pipeline Management",,,,,,,,,,,,,,,,',
     header.join(','),
   ];
 

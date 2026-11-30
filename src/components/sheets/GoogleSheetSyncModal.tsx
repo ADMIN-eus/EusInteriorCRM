@@ -11,6 +11,7 @@ import {
   pushUpdateToGoogleSheet,
 } from '@/services/googleSheetService';
 import { exportLeadsToExcel } from '@/services/excelService';
+import { syncAllLeadsToGoogleSheetWebhook } from '@/services/dataSyncService';
 import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -51,10 +52,40 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
   const [webhookUrl, setWebhookUrl] = useState<string>(() => localStorage.getItem(WEBHOOK_STORAGE_KEY) || '');
   const [copiedScript, setCopiedScript] = useState(false);
   const [isTestingWebhook, setIsTestingWebhook] = useState(false);
+  const [isPushingAll, setIsPushingAll] = useState(false);
+  const [pushProgress, setPushProgress] = useState<{ current: number; total: number } | null>(null);
 
   if (!isOpen) return null;
 
   const scriptCode = getGoogleAppsScriptTemplate(DEFAULT_SHEET_ID);
+
+  const handlePushAllToSheet = async () => {
+    if (!webhookUrl.trim()) {
+      toast.error('Webhook not configured', {
+        description: 'Go to the "Webhook Endpoint Config" tab to save your Apps Script URL first, or click "Download CSV" to append directly.',
+      });
+      return;
+    }
+
+    setIsPushingAll(true);
+    setPushProgress({ current: 0, total: leads.length });
+
+    try {
+      const res = await syncAllLeadsToGoogleSheetWebhook((current, total) => {
+        setPushProgress({ current, total });
+      });
+      if (res.success) {
+        toast.success(res.message);
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err: any) {
+      toast.error(`Push failed: ${err.message}`);
+    } finally {
+      setIsPushingAll(false);
+      setPushProgress(null);
+    }
+  };
 
   const handleSyncLive = async () => {
     try {
@@ -227,7 +258,7 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <a
                       href={GOOGLE_SHEET_EDIT_URL}
                       target="_blank"
@@ -235,8 +266,19 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
                       className="px-3.5 py-2 rounded-input border border-border/80 hover:border-gold bg-surface text-ink hover:text-gold text-xs font-medium flex items-center gap-1.5 transition-colors shadow-xs"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Open in Google Sheets</span>
+                      <span>Open Google Sheet</span>
                     </a>
+
+                    <button
+                      type="button"
+                      onClick={handlePushAllToSheet}
+                      disabled={isPushingAll}
+                      className="px-3 py-2 rounded-input border border-gold/50 bg-gold/10 hover:bg-gold/20 text-gold text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                      title="Push all current leads to Google Apps Script webhook"
+                    >
+                      <Send className={cn('w-3.5 h-3.5', isPushingAll && 'animate-spin')} />
+                      <span>{isPushingAll ? `Pushing (${pushProgress?.current}/${pushProgress?.total})...` : 'Push Leads to Sheet'}</span>
+                    </button>
 
                     <button
                       type="button"
@@ -308,6 +350,36 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
                     When you advance a client stage, schedule a touchpoint, or log notes, the engine dispatches a payload
                     directly to your Google Sheet webhook, automatically updating or appending rows with zero OAuth friction.
                   </p>
+                </div>
+              </div>
+
+              {/* 3-Step Cross-Device Sync Card */}
+              <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-emerald-400" />
+                    <span className="font-serif font-bold text-ink text-sm">
+                      How to Sync All Leads Across Other Devices
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold">
+                    Automatic 2-Way Sync
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] text-muted-text">
+                  <div className="p-2.5 rounded-lg bg-surface border border-border/70 space-y-1">
+                    <span className="font-bold text-ink block">1. Download Leads CSV</span>
+                    <p>Click <strong>Download CSV</strong> below. It generates the exact 17-column file matching your Google Sheet.</p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-surface border border-border/70 space-y-1">
+                    <span className="font-bold text-ink block">2. Append to Google Sheet</span>
+                    <p>Open your Google Sheet, click <strong>File &gt; Import &gt; Upload</strong>, select the CSV, and choose <strong>"Append to current sheet"</strong>.</p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-surface border border-border/70 space-y-1">
+                    <span className="font-bold text-ink block">3. Opens on Any Device</span>
+                    <p>Log in from another laptop, iPhone 12, or Android. The app automatically fetches all leads from your Google Sheet!</p>
+                  </div>
                 </div>
               </div>
 

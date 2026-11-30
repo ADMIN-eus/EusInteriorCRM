@@ -13,7 +13,9 @@ import {
   Eye,
   EyeOff,
   Sparkles,
-  ShieldCheck,
+  Download,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,13 +26,14 @@ import {
   testSupabaseConnection,
   pushAllLocalDataToSupabase,
   fetchLeadsFromSupabase,
-  fetchFollowUpsFromSupabase,
 } from '@/services/supabaseService';
 import { SUPABASE_SCHEMA_SQL } from '@/services/supabaseSchemaSql';
 import { useLeadStore } from '@/store/useLeadStore';
 import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useQuotationStore } from '@/store/useQuotationStore';
 import { useProjectStore } from '@/store/useProjectStore';
+import { exportFullDatabaseDump } from '@/services/db';
+import { restoreCompleteBackup } from '@/services/dataSyncService';
 
 export function SupabaseConfigCard() {
   const currentConfig = getSupabaseConfig();
@@ -40,6 +43,7 @@ export function SupabaseConfigCard() {
   const [isTesting, setIsTesting] = useState(false);
   const [isPushing, setIsPushing] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<{
     checked: boolean;
@@ -108,6 +112,19 @@ export function SupabaseConfigCard() {
     }
   };
 
+  const handleClearCredentials = () => {
+    setSupabaseConfig('', '');
+    setUrl('');
+    setAnonKey('');
+    setConnectionStatus({
+      checked: false,
+      connected: false,
+      latencyMs: 0,
+      message: '',
+    });
+    toast.info('Supabase database configuration reset.');
+  };
+
   const handleCopySql = () => {
     navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
     setCopiedSql(true);
@@ -166,6 +183,53 @@ export function SupabaseConfigCard() {
     }
   };
 
+  // Cross-device full backup download
+  const handleExportJsonBackup = async () => {
+    setIsExporting(true);
+    try {
+      const dump = await exportFullDatabaseDump();
+      const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
+      const exportUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = exportUrl;
+      a.download = `EUS_CRM_Transfer_Backup_${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(exportUrl);
+
+      toast.success('Complete CRM Backup File Downloaded!', {
+        description: 'You can transfer this JSON file to any other laptop, tablet, or phone.',
+      });
+    } catch (err: any) {
+      toast.error(`Export error: ${err.message}`);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Cross-device full backup restore
+  const handleRestoreJsonBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const text = event.target?.result as string;
+        const dump = JSON.parse(text);
+        const res = await restoreCompleteBackup(dump);
+        toast.success('Backup Restored Successfully Across All Modules!', {
+          description: `Loaded ${res.leadsCount} leads, ${res.followUpsCount} follow-ups, ${res.projectsCount} projects, and ${res.quotationsCount} quotes.`,
+        });
+      } catch (err: any) {
+        toast.error('Failed to restore backup file', { description: err.message });
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
   return (
     <div className="card-luxe p-5 sm:p-6 space-y-5 border border-gold/40 relative overflow-hidden">
       {/* Background ambient gold tint */}
@@ -195,7 +259,7 @@ export function SupabaseConfigCard() {
                       connectionStatus.connected ? 'bg-status-sage animate-pulse' : 'bg-status-clay'
                     }`}
                   />
-                  {connectionStatus.connected ? `Live Connected (${connectionStatus.latencyMs}ms)` : 'Offline / Check Keys'}
+                  {connectionStatus.connected ? `Live Connected (${connectionStatus.latencyMs}ms)` : 'Offline / Paused'}
                 </span>
               )}
             </div>
@@ -218,7 +282,25 @@ export function SupabaseConfigCard() {
         </div>
       </div>
 
-      {/* Quick 3-Step Setup Guidance Accordion/Banner */}
+      {/* Diagnostic Alert if Connection Failed */}
+      {connectionStatus.checked && !connectionStatus.connected && (
+        <div className="p-3.5 rounded-xl bg-status-clay/10 border border-status-clay/30 text-xs space-y-2">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-status-clay shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <span className="font-bold text-ink block">Database Status: Unreachable or Paused</span>
+              <p className="text-muted-text text-[11px] leading-relaxed">
+                {connectionStatus.message}
+              </p>
+              <p className="text-[11px] text-muted-text">
+                💡 <strong>Multi-Device Note:</strong> Free Supabase projects automatically pause after 7 days of inactivity. You can unpause it in your Supabase Dashboard, create a new free project, or use the <strong>Instant Cross-Device Transfer</strong> buttons below to immediately share all data across devices!
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick 3-Step Setup Guidance */}
       <div className="p-3.5 rounded-xl bg-surface-subtle/80 border border-border/70 text-xs space-y-1.5">
         <span className="font-mono text-[10px] uppercase tracking-wider text-gold font-bold flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5" />
@@ -235,7 +317,7 @@ export function SupabaseConfigCard() {
           </div>
           <div className="p-2 rounded-lg bg-surface border border-border/60">
             <strong className="text-ink block">3. Paste Keys Below</strong>
-            Paste your Project URL & Anon key, then click Save & Connect.
+            Paste your Project URL &amp; Anon key, then click Save &amp; Connect.
           </div>
         </div>
       </div>
@@ -293,6 +375,18 @@ export function SupabaseConfigCard() {
               <Copy className="w-3.5 h-3.5 mr-1.5" />
               {copiedSql ? 'Copied SQL Script!' : 'Copy Supabase SQL Setup'}
             </Button>
+
+            {(url || anonKey) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleClearCredentials}
+                className="text-xs text-muted-text hover:text-status-clay"
+              >
+                <Trash2 className="w-3.5 h-3.5 mr-1" />
+                Reset Credentials
+              </Button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -331,7 +425,43 @@ export function SupabaseConfigCard() {
           </div>
         </div>
       </div>
+
+      {/* Cross-Device Instant Data Migration Card */}
+      <div className="p-4 rounded-xl border border-gold/30 bg-gold/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div className="space-y-1">
+          <span className="font-bold text-ink block flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-gold" />
+            Instant Cross-Device Data Transfer (1-Click Migration)
+          </span>
+          <p className="text-[11px] text-muted-text leading-relaxed">
+            Transfer all leads, follow-ups, and projects to another device right now without configuring a server.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportJsonBackup}
+            disabled={isExporting}
+            className="text-xs border-gold/40 text-gold hover:bg-gold/10 font-bold"
+          >
+            <Download className="w-3.5 h-3.5 mr-1.5" />
+            {isExporting ? 'Exporting...' : 'Export Backup File (.json)'}
+          </Button>
+
+          <label className="inline-flex items-center px-3 py-1.5 rounded-input border border-border hover:border-gold/40 bg-surface text-ink hover:text-gold text-xs font-semibold cursor-pointer transition-colors shadow-xs">
+            <Upload className="w-3.5 h-3.5 mr-1.5" />
+            <span>Restore on This Device</span>
+            <input
+              type="file"
+              accept=".json"
+              onChange={handleRestoreJsonBackup}
+              className="hidden"
+            />
+          </label>
+        </div>
+      </div>
     </div>
   );
 }
-
