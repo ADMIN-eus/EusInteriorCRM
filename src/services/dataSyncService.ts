@@ -21,7 +21,7 @@ import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useQuotationStore } from '@/store/useQuotationStore';
 import { useAuditStore, auditLog } from '@/store/useAuditStore';
-import { getSupabaseConfig, fetchLeadsFromSupabase } from '@/services/supabaseService';
+import { getSupabaseConfig, fetchLeadsFromSupabase, pushLeadToSupabase } from '@/services/supabaseService';
 import { fetchGoogleSheetLive, pushUpdateToGoogleSheet } from '@/services/googleSheetService';
 import { Lead, FollowUp, Project, Activity, Quotation, AuditLog } from '@/types';
 
@@ -137,6 +137,14 @@ export async function hydrateStoresFromDatabase(): Promise<void> {
           const allLeads = Array.from(mergedMap.values());
           useLeadStore.setState({ leads: allLeads });
           await saveLeadsToDb(allLeads);
+        } else {
+          // Supabase is empty: backup any current local leads to Supabase
+          const currentLeads = useLeadStore.getState().leads;
+          if (currentLeads.length > 0) {
+            for (const l of currentLeads) {
+              await pushLeadToSupabase(l).catch(() => {});
+            }
+          }
         }
       } catch (sbErr) {
         console.warn('Supabase auto-sync bypassed:', sbErr);

@@ -425,6 +425,54 @@ export async function fetchGoogleSheetLive(sheetId = DEFAULT_SHEET_ID): Promise<
   };
 }
 
+export function exportToGoogleSheetTSV(leads: Lead[], followUps: FollowUp[]): string {
+  const lines: string[] = [];
+
+  for (const lead of leads) {
+    const fu = followUps.find((f) => f.leadId === lead.id);
+    const cleanId = lead.leadCode.replace('EUS-GS-', '').replace('EUS-', '');
+    const cleanPhone = lead.phone.replace(/[^0-9]/g, '').slice(-10);
+    const budgetStr = `${(lead.budget / 100000).toFixed(1)} Lakhs`;
+    const priorityStr = lead.temperature === 'hot' ? 'High' : lead.temperature === 'cold' ? 'Low' : 'Medium';
+    const statusStr =
+      lead.stage === 'site_visit_scheduled'
+        ? 'Site Visit Scheduled'
+        : lead.stage === 'contacted'
+        ? 'Contacted / Discovery'
+        : lead.stage === 'requirement_discussion'
+        ? 'Requirement Discussion'
+        : lead.stage === 'lost'
+        ? 'Lost'
+        : 'New Lead';
+
+    const cleanField = (str: string | undefined | null) => (str || '').replace(/[\t\r\n]/g, ' ').trim();
+
+    const row = [
+      cleanId,
+      lead.createdAt.split('T')[0],
+      cleanField(lead.name),
+      cleanPhone,
+      `${lead.propertyType} Interior`,
+      lead.expectedPossessionDate ? lead.expectedPossessionDate.split('T')[0] : '',
+      cleanField(lead.locality),
+      budgetStr,
+      priorityStr,
+      statusStr,
+      lead.updatedAt.split('T')[0],
+      cleanField(lead.requirementsNotes),
+      fu?.type === 'site_visit' ? 'Site Visit / Measurement' : 'Initial Outreach',
+      fu?.status === 'done' ? 'Completed' : 'Pending',
+      fu?.dueDate ? fu.dueDate.split('T')[0] : '',
+      cleanField(fu?.note || lead.requirementsNotes),
+      cleanField(lead.source || 'Channel Partner'),
+    ];
+
+    lines.push(row.join('\t'));
+  }
+
+  return lines.join('\n');
+}
+
 /**
  * Returns true if Google Apps Script Webhook is configured
  */

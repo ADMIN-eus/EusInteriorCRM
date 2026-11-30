@@ -5,6 +5,9 @@ import { logger } from '@/lib/logger';
 export const STORAGE_KEY_URL = 'eus_supabase_url';
 export const STORAGE_KEY_ANON = 'eus_supabase_anon_key';
 
+export const DEFAULT_SUPABASE_URL = 'https://xhhxnatjffnitgicliln.supabase.co';
+export const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_Zq6JiK0a40HcTQZEAtGNjA_UngtRyFx';
+
 function getSafeStorage(): Storage | null {
   try {
     if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
@@ -44,8 +47,8 @@ export function getSupabaseConfig(): SupabaseConfig {
   const cleanStoredUrl = storedUrl && !storedUrl.includes('hwmaoykyofjdrjzzuprg') ? storedUrl : '';
   const cleanStoredKey = storedKey && !storedUrl.includes('hwmaoykyofjdrjzzuprg') ? storedKey : '';
 
-  const url = (cleanStoredUrl.trim() || envUrl.trim());
-  const anonKey = (cleanStoredKey.trim() || envKey.trim());
+  const url = (cleanStoredUrl.trim() || envUrl.trim() || DEFAULT_SUPABASE_URL);
+  const anonKey = (cleanStoredKey.trim() || envKey.trim() || DEFAULT_SUPABASE_ANON_KEY);
 
   return {
     url,
@@ -310,17 +313,23 @@ export async function fetchLeadsFromSupabase(): Promise<Lead[]> {
 
 export async function pushLeadToSupabase(lead: Lead): Promise<boolean> {
   const client = getSupabaseClient();
-  if (!client) return false;
+  if (!client) {
+    console.warn('[Supabase] Client not configured. Cannot push lead:', lead.leadCode);
+    return false;
+  }
 
   try {
     const row = mapLeadToRow(lead);
     const { error } = await client.from('leads').upsert(row);
     if (error) {
+      console.error('[Supabase Error]', error.message, error);
       logger.warn('Error saving lead to Supabase', { error });
       return false;
     }
+    console.log('[Supabase Success] Lead synced:', lead.leadCode, lead.name);
     return true;
   } catch (err) {
+    console.error('[Supabase Exception]', err);
     logger.warn('Exception saving lead to Supabase', { error: err });
     return false;
   }

@@ -178,7 +178,17 @@ export const useLeadStore = create<LeadState>()(
         });
 
         // Background dispatch to Supabase Cloud DB
-        pushLeadToSupabase(newLead).catch(() => {});
+        pushLeadToSupabase(newLead)
+          .then((success) => {
+            if (success) {
+              console.log(`[useLeadStore] Lead ${newLead.leadCode} successfully synced to Supabase.`);
+            } else {
+              console.warn(`[useLeadStore] Lead ${newLead.leadCode} could not sync to Supabase.`);
+            }
+          })
+          .catch((err) => {
+            console.error(`[useLeadStore] Error pushing lead to Supabase:`, err);
+          });
 
         return newLead;
       },

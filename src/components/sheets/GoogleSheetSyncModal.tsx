@@ -8,6 +8,7 @@ import {
   WEBHOOK_STORAGE_KEY,
   getGoogleAppsScriptTemplate,
   exportToGoogleSheetCSV,
+  exportToGoogleSheetTSV,
   pushUpdateToGoogleSheet,
   testDispatchLeadAndVerify,
   TestLeadDispatchResult,
@@ -66,6 +67,19 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
   const [testBudget, setTestBudget] = useState('45.0 Lakhs');
   const [isTestingLead, setIsTestingLead] = useState(false);
   const [testResult, setTestResult] = useState<TestLeadDispatchResult | null>(null);
+
+  const [copiedRows, setCopiedRows] = useState(false);
+
+  const handleCopyRowsForSheet = () => {
+    const tsv = exportToGoogleSheetTSV(leads, followUps);
+    navigator.clipboard.writeText(tsv);
+    setCopiedRows(true);
+    toast.success(`Copied ${leads.length} lead rows to clipboard!`, {
+      description: 'Open your Google Sheet, select cell A2 (or the next empty row in Col A), and press Ctrl+V to paste all columns.',
+      duration: 6000,
+    });
+    setTimeout(() => setCopiedRows(false), 3000);
+  };
 
   if (!isOpen) return null;
 
@@ -306,6 +320,16 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Open Google Sheet</span>
                     </a>
+
+                    <button
+                      type="button"
+                      onClick={handleCopyRowsForSheet}
+                      className="px-3.5 py-2 rounded-input border border-gold/40 hover:border-gold bg-gold/10 hover:bg-gold/20 text-gold text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs"
+                      title="Copy all leads formatted as rows to paste directly into Google Sheet"
+                    >
+                      {copiedRows ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedRows ? 'Copied Rows!' : 'Copy Rows for Sheet (Paste A2)'}</span>
+                    </button>
 
                     <button
                       type="button"
