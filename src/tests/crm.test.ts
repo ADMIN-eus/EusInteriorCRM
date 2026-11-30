@@ -950,6 +950,101 @@ describe('13. Property Configurations, Visit Attendee & Feedback, 60-Day Executi
   });
 });
 
+describe('14. Live Google Sheet Synchronization & Webhook Lead Dispatch Engine', () => {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, String(value)),
+    removeItem: (key: string) => store.delete(key),
+    clear: () => store.clear(),
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    get length() { return store.size; },
+  };
+
+  if (typeof globalThis.localStorage === 'undefined') {
+    (globalThis as any).localStorage = mockStorage;
+  }
+  if (typeof globalThis.window === 'undefined') {
+    (globalThis as any).window = { localStorage: mockStorage };
+  }
+
+  test('validates Google Apps Script template contains all 17 standardized columns and sheet ID', async () => {
+    const { getGoogleAppsScriptTemplate, DEFAULT_SHEET_ID } = await import('@/services/googleSheetService');
+    const template = getGoogleAppsScriptTemplate(DEFAULT_SHEET_ID);
+
+    expect(template).toContain(DEFAULT_SHEET_ID);
+    expect(template).toContain('function doPost(e)');
+    expect(template).toContain('function doGet(e)');
+    expect(template).toContain('data.clientName');
+    expect(template).toContain('data.phone');
+    expect(template).toContain('data.projectType');
+    expect(template).toContain('data.possession');
+    expect(template).toContain('data.location');
+    expect(template).toContain('data.budget');
+    expect(template).toContain('data.priority');
+    expect(template).toContain('data.status');
+    expect(template).toContain('data.notes');
+    expect(template).toContain('data.followUpStage');
+    expect(template).toContain('data.outcome');
+    expect(template).toContain('data.nextActionDate');
+    expect(template).toContain('data.summary');
+    expect(template).toContain('data.leadType');
+  });
+
+  test('correctly detects whether Webhook URL is configured and returns active URL', async () => {
+    const { isGoogleSheetWebhookConfigured, getGoogleSheetWebhookUrl, WEBHOOK_STORAGE_KEY } = await import('@/services/googleSheetService');
+
+    // Default or empty
+    const configuredBefore = isGoogleSheetWebhookConfigured();
+    expect(typeof configuredBefore).toBe('boolean');
+
+    // Simulate saving webhook in localStorage
+    localStorage.setItem(WEBHOOK_STORAGE_KEY, 'https://script.google.com/macros/s/AKfycbyTestWebhook/exec');
+    expect(isGoogleSheetWebhookConfigured()).toBe(true);
+    expect(getGoogleSheetWebhookUrl()).toBe('https://script.google.com/macros/s/AKfycbyTestWebhook/exec');
+
+    // Cleanup
+    localStorage.removeItem(WEBHOOK_STORAGE_KEY);
+  });
+
+  test('pushUpdateToGoogleSheet handles missing URL with actionable message', async () => {
+    const { pushUpdateToGoogleSheet, WEBHOOK_STORAGE_KEY } = await import('@/services/googleSheetService');
+    localStorage.removeItem(WEBHOOK_STORAGE_KEY);
+
+    const result = await pushUpdateToGoogleSheet({
+      action: 'append',
+      leadId: 'TEST-001',
+      clientName: 'Pooja Sharma',
+      phone: '+91 9876543210',
+      projectType: '2BHK Interior',
+      location: 'Baner, Pune',
+      budget: '45.0 Lakhs',
+      priority: 'High',
+      status: 'New Lead',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('Google Apps Script Webhook URL is not configured');
+  });
+
+  test('testDispatchLeadAndVerify validates webhook requirement before dispatch', async () => {
+    const { testDispatchLeadAndVerify, WEBHOOK_STORAGE_KEY } = await import('@/services/googleSheetService');
+    localStorage.removeItem(WEBHOOK_STORAGE_KEY);
+
+    const res = await testDispatchLeadAndVerify({
+      clientName: 'Verification Unit Test',
+      phone: '+91 9999999999',
+      projectType: '3BHK Interior',
+      budget: '60.0 Lakhs',
+    });
+
+    expect(res.step).toBe('webhook_check');
+    expect(res.success).toBe(false);
+    expect(res.message).toContain('Google Apps Script Webhook URL is not configured');
+  });
+});
+
+
 
 
 

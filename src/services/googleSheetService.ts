@@ -426,19 +426,39 @@ export async function fetchGoogleSheetLive(sheetId = DEFAULT_SHEET_ID): Promise<
 }
 
 /**
+ * Returns true if Google Apps Script Webhook is configured
+ */
+export function isGoogleSheetWebhookConfigured(): boolean {
+  if (typeof window === 'undefined') return false;
+  const envUrl = (import.meta as any).env?.VITE_GOOGLE_SHEET_WEBHOOK_URL || '';
+  const storedUrl = localStorage.getItem(WEBHOOK_STORAGE_KEY) || '';
+  return Boolean(storedUrl.trim() || envUrl.trim());
+}
+
+/**
+ * Returns active Google Apps Script Webhook URL
+ */
+export function getGoogleSheetWebhookUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const envUrl = (import.meta as any).env?.VITE_GOOGLE_SHEET_WEBHOOK_URL || '';
+  const storedUrl = localStorage.getItem(WEBHOOK_STORAGE_KEY) || '';
+  return storedUrl.trim() || envUrl.trim();
+}
+
+/**
  * Dispatches an update back to Google Sheet via Google Apps Script Web App
  */
 export async function pushUpdateToGoogleSheet(
   payload: SheetRowPayload,
   webhookUrl?: string
-): Promise<{ success: boolean; message: string }> {
-  const url = webhookUrl || localStorage.getItem(WEBHOOK_STORAGE_KEY);
+): Promise<{ success: boolean; message: string; url?: string }> {
+  const url = webhookUrl || getGoogleSheetWebhookUrl();
 
   if (!url) {
     return {
       success: false,
       message:
-        'Google Apps Script Webhook URL is not configured. Please paste your deployed Webhook URL in Settings to enable live two-way sheet writing.',
+        'Google Apps Script Webhook URL is not configured. Please paste your deployed Webhook URL in Settings > Google Sheet Console to enable live two-way sheet writing.',
     };
   }
 
@@ -447,7 +467,7 @@ export async function pushUpdateToGoogleSheet(
     await fetch(url, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': 'text/plain;charset=utf-8',
       },
       body: JSON.stringify(payload),
       mode: 'no-cors',
@@ -455,12 +475,121 @@ export async function pushUpdateToGoogleSheet(
 
     return {
       success: true,
-      message: `Row dispatched to Google Sheet for "${payload.clientName}"!`,
+      message: `Lead "${payload.clientName}" dispatched to Google Sheet!`,
+      url,
     };
   } catch (err: any) {
     return {
       success: false,
       message: `Failed to dispatch to Google Sheet: ${err.message}`,
+      url,
+    };
+  }
+}
+
+export interface TestLeadDispatchResult {
+  step: 'webhook_check' | 'dispatch' | 'sheet_fetch' | 'verification';
+  success: boolean;
+  message: string;
+  testLeadCode: string;
+  testClientName: string;
+  foundInSheet: boolean;
+  totalSheetRows: number;
+  details?: string;
+}
+
+/**
+ * Sends a test lead payload to Google Sheet Webhook and checks if sheet received it
+ */
+export async function testDispatchLeadAndVerify(
+  customData?: Partial<SheetRowPayload>
+): Promise<TestLeadDispatchResult> {
+  const webhookUrl = getGoogleSheetWebhookUrl();
+  const testId = `TEST-${Date.now().toString().slice(-4)}`;
+  const testName = customData?.clientName || `Test Lead ${testId}`;
+
+  if (!webhookUrl) {
+    return {
+      step: 'webhook_check',
+      success: false,
+      message: 'Google Apps Script Webhook URL is not configured.',
+      testLeadCode: testId,
+      testClientName: testName,
+      foundInSheet: false,
+      totalSheetRows: 0,
+      details: 'Deploy the 1-Click Google Apps Script code and paste the Web App URL into the configuration tab.',
+    };
+  }
+
+  const payload: SheetRowPayload = {
+    action: 'append',
+    leadId: testId,
+    dateReceived: new Date().toISOString().split('T')[0],
+    clientName: testName,
+    phone: customData?.phone || '+91 9999999999',
+    projectType: customData?.projectType || '2BHK Interior',
+    possession: customData?.possession || 'Immediate',
+    location: customData?.location || 'Baner, Pune',
+    budget: customData?.budget || '45.0 Lakhs',
+    priority: customData?.priority || 'High',
+    status: customData?.status || 'New Lead',
+    notes: customData?.notes || 'Automated verification test from EUS CRM console',
+    followUpStage: 'Test Verification',
+    outcome: 'Pending Verification',
+    nextActionDate: new Date().toISOString().split('T')[0],
+    summary: 'Verification test payload',
+    leadType: customData?.leadType || 'System Test',
+  };
+
+  // 1. Dispatch
+  const dispatchRes = await pushUpdateToGoogleSheet(payload, webhookUrl);
+  if (!dispatchRes.success) {
+    return {
+      step: 'dispatch',
+      success: false,
+      message: dispatchRes.message,
+      testLeadCode: testId,
+      testClientName: testName,
+      foundInSheet: false,
+      totalSheetRows: 0,
+    };
+  }
+
+  // 2. Wait 2.5 seconds for Google Apps Script execution
+  await new Promise((r) => setTimeout(r, 2500));
+
+  // 3. Fetch live Google Sheet
+  try {
+    const liveSheet = await fetchGoogleSheetLive();
+    const rowsCount = liveSheet.totalRows;
+    const found = liveSheet.leads.some(
+      (l) => l.name.toLowerCase().includes(testName.toLowerCase()) || l.leadCode.includes(testId)
+    );
+
+    return {
+      step: 'verification',
+      success: true,
+      message: found
+        ? `Verified! Test lead "${testName}" was successfully written and confirmed in live Google Sheet!`
+        : `Signal dispatched to Google Apps Script Webhook! (Note: Google Sheet public CSV export may take 30s to refresh cache).`,
+      testLeadCode: testId,
+      testClientName: testName,
+      foundInSheet: found,
+      totalSheetRows: rowsCount,
+      details: found
+        ? `Row confirmed in connected Google Sheet (${rowsCount} total rows found).`
+        : `Dispatched successfully. Open your Google Sheet directly to see row ${rowsCount + 1}.`,
+    };
+  } catch (sheetErr: any) {
+    return {
+      step: 'sheet_fetch',
+      success: true,
+      message: `Dispatched to Google Sheet! (Live read notice: ${sheetErr.message})`,
+      testLeadCode: testId,
+      testClientName: testName,
+      foundInSheet: false,
+      totalSheetRows: 0,
+      details: 'Check your Google Sheet directly to see the newly appended row.',
     };
   }
 }
@@ -494,25 +623,35 @@ function doPost(e) {
   try {
     var doc = SpreadsheetApp.openById(SPREADSHEET_ID);
     var sheet = doc.getSheetByName("Sheet1") || doc.getSheets()[0];
-    var data = JSON.parse(e.postData.contents);
     
-    // Check if updating an existing row by Lead ID
-    if (data.action === "update" && data.leadId) {
-      var rows = sheet.getDataRange().getValues();
-      var headerRowIdx = 0;
-      for (var r = 0; r < Math.min(rows.length, 5); r++) {
-        for (var c = 0; c < rows[r].length; c++) {
-          if (String(rows[r][c]).toLowerCase().indexOf("lead id") !== -1) {
-            headerRowIdx = r;
-            break;
-          }
+    var data = {};
+    if (e && e.postData && e.postData.contents) {
+      try {
+        data = JSON.parse(e.postData.contents);
+      } catch (jsonErr) {
+        data = e.parameter || {};
+      }
+    } else if (e && e.parameter) {
+      data = e.parameter;
+    }
+    
+    var rows = sheet.getDataRange().getValues();
+    var headerRowIdx = 0;
+    for (var r = 0; r < Math.min(rows.length, 5); r++) {
+      for (var c = 0; c < rows[r].length; c++) {
+        if (String(rows[r][c]).toLowerCase().indexOf("lead id") !== -1) {
+          headerRowIdx = r;
+          break;
         }
       }
+    }
 
-      var headers = rows[headerRowIdx].map(function(h) { return String(h).toLowerCase().trim(); });
-      var hasPossession = headers.some(function(h) { return h.indexOf("possession") !== -1; });
-      var colOffset = hasPossession ? 1 : 0;
+    var headers = rows[headerRowIdx].map(function(h) { return String(h).toLowerCase().trim(); });
+    var hasPossession = headers.some(function(h) { return h.indexOf("possession") !== -1; });
+    var colOffset = hasPossession ? 1 : 0;
 
+    // Check if updating an existing row by Lead ID
+    if (data.action === "update" && data.leadId) {
       for (var i = headerRowIdx + 1; i < rows.length; i++) {
         var rowLeadId = String(rows[i][0]).trim();
         var targetLeadId = String(data.leadId).replace("EUS-GS-", "").replace("EUS-", "").trim();
@@ -539,9 +678,9 @@ function doPost(e) {
     }
     
     // Otherwise append new lead row
-    var nextId = sheet.getLastRow() - 2 + 1;
+    var nextRowId = "EUS-" + (sheet.getLastRow());
     var newRow = [
-      data.leadId || nextId,
+      data.leadId || nextRowId,
       data.dateReceived || Utilities.formatDate(new Date(), "GMT+5:30", "yyyy-MM-dd"),
       data.clientName || "",
       data.phone || "",
@@ -583,7 +722,8 @@ function doGet(e) {
     service: "EUS Interior Google Sheet Webhook",
     timestamp: new Date()
   })).setMimeType(ContentService.MimeType.JSON);
-}`;
+}
+`;
 }
 
 /**

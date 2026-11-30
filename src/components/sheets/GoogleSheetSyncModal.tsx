@@ -9,6 +9,9 @@ import {
   getGoogleAppsScriptTemplate,
   exportToGoogleSheetCSV,
   pushUpdateToGoogleSheet,
+  testDispatchLeadAndVerify,
+  TestLeadDispatchResult,
+  isGoogleSheetWebhookConfigured,
 } from '@/services/googleSheetService';
 import { exportLeadsToExcel } from '@/services/excelService';
 import { syncAllLeadsToGoogleSheetWebhook } from '@/services/dataSyncService';
@@ -48,12 +51,21 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
   const { currency } = useUiStore();
   const { canExportData } = usePermission();
 
-  const [activeTab, setActiveTab] = useState<'status' | 'preview' | 'script' | 'settings'>('status');
+  const [activeTab, setActiveTab] = useState<'status' | 'test' | 'preview' | 'script' | 'settings'>('status');
   const [webhookUrl, setWebhookUrl] = useState<string>(() => localStorage.getItem(WEBHOOK_STORAGE_KEY) || '');
   const [copiedScript, setCopiedScript] = useState(false);
   const [isTestingWebhook, setIsTestingWebhook] = useState(false);
   const [isPushingAll, setIsPushingAll] = useState(false);
   const [pushProgress, setPushProgress] = useState<{ current: number; total: number } | null>(null);
+
+  // Test Lead State
+  const [testName, setTestName] = useState('Pooja Sharma (Live Test Lead)');
+  const [testPhone, setTestPhone] = useState('+91 9876543210');
+  const [testConfig, setTestConfig] = useState('2BHK Interior');
+  const [testLocation, setTestLocation] = useState('Baner, Pune');
+  const [testBudget, setTestBudget] = useState('45.0 Lakhs');
+  const [isTestingLead, setIsTestingLead] = useState(false);
+  const [testResult, setTestResult] = useState<TestLeadDispatchResult | null>(null);
 
   if (!isOpen) return null;
 
@@ -94,6 +106,31 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
       toast.success(`Successfully synchronized ${res.totalRows} real Pune leads from Google Sheet!`);
     } catch (err: any) {
       toast.error(`Sync error: ${err.message}`);
+    }
+  };
+
+  const handleRunTestLead = async () => {
+    setIsTestingLead(true);
+    setTestResult(null);
+    try {
+      const result = await testDispatchLeadAndVerify({
+        clientName: testName,
+        phone: testPhone,
+        projectType: testConfig,
+        location: testLocation,
+        budget: testBudget,
+        notes: `Live test lead added via EUS CRM verification console at ${new Date().toLocaleTimeString()}`,
+      });
+      setTestResult(result);
+      if (result.success) {
+        toast.success(result.message);
+      } else {
+        toast.error(result.message, { description: result.details });
+      }
+    } catch (err: any) {
+      toast.error(`Test failed: ${err.message}`);
+    } finally {
+      setIsTestingLead(false);
     }
   };
 
@@ -208,6 +245,7 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
         <div className="flex items-center gap-2 px-6 pt-3 border-b border-border/80 bg-surface-subtle/30 text-xs overflow-x-auto scrollbar-none">
           {[
             { id: 'status', label: 'Live Connection & Sync', icon: RefreshCw },
+            { id: 'test', label: 'Test Add Lead & Verify', icon: Sparkles },
             { id: 'preview', label: `Live Sheet Leads (${sheetLeads.length || leads.length})`, icon: Table },
             { id: 'script', label: '1-Click Apps Script (Write)', icon: Code },
             { id: 'settings', label: 'Webhook Endpoint Config', icon: Sliders },
@@ -268,6 +306,16 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Open Google Sheet</span>
                     </a>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('test')}
+                      className="px-3 py-2 rounded-input border border-emerald-500/50 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs"
+                      title="Test adding a lead and verify live in Google Sheet"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Test Add Lead</span>
+                    </button>
 
                     <button
                       type="button"
@@ -415,6 +463,167 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
                       <Download className="w-3.5 h-3.5 mr-1.5" />
                       Download CSV
                     </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: Test Add Lead & Verify Sheet */}
+          {activeTab === 'test' && (
+            <div className="space-y-5">
+              <div className="card-luxe p-5 bg-gradient-to-br from-surface to-surface-subtle space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-gold" />
+                      <h3 className="font-serif font-bold text-base text-ink">
+                        Test Lead Creation &amp; Live Google Sheet Verification
+                      </h3>
+                    </div>
+                    <p className="text-xs text-muted-text">
+                      Simulate creating a lead, dispatch it directly to your Google Sheet webhook, and immediately inspect the live Google Sheet to verify that the lead row was saved.
+                    </p>
+                  </div>
+
+                  <span
+                    className={cn(
+                      'px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 flex items-center gap-1.5',
+                      webhookUrl
+                        ? 'bg-status-sage/15 text-status-sage border border-status-sage/30'
+                        : 'bg-status-clay/15 text-status-clay border border-status-clay/30'
+                    )}
+                  >
+                    <span className={cn('w-2 h-2 rounded-full', webhookUrl ? 'bg-status-sage animate-pulse' : 'bg-status-clay')} />
+                    {webhookUrl ? 'Webhook Active' : 'Webhook Not Configured'}
+                  </span>
+                </div>
+
+                {!webhookUrl && (
+                  <div className="p-3 rounded-lg bg-status-clay/10 border border-status-clay/30 text-[11px] text-muted-text flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <span>
+                      ⚠️ <strong>Live write webhook is missing:</strong> Google requires an Apps Script Webhook URL to allow external web apps to write to your spreadsheet.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('script')}
+                      className="px-3 py-1.5 rounded-input bg-gold text-ink font-bold text-xs whitespace-nowrap shadow-gold-sm"
+                    >
+                      Deploy Script in 30 Seconds
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Test Lead Form Fields */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="text-[10px] uppercase font-mono font-bold text-muted-text block mb-1">
+                    Test Client Name
+                  </label>
+                  <input
+                    type="text"
+                    value={testName}
+                    onChange={(e) => setTestName(e.target.value)}
+                    className="w-full h-9 rounded-input border border-border bg-surface px-3 text-xs text-ink focus:border-gold"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase font-mono font-bold text-muted-text block mb-1">
+                    Phone Number
+                  </label>
+                  <input
+                    type="text"
+                    value={testPhone}
+                    onChange={(e) => setTestPhone(e.target.value)}
+                    className="w-full h-9 rounded-input border border-border bg-surface px-3 text-xs text-ink font-mono focus:border-gold"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase font-mono font-bold text-muted-text block mb-1">
+                    Property Configuration
+                  </label>
+                  <select
+                    value={testConfig}
+                    onChange={(e) => setTestConfig(e.target.value)}
+                    className="w-full h-9 rounded-input border border-border bg-surface px-3 text-xs text-ink focus:border-gold"
+                  >
+                    <option value="1BHK Interior">1 BHK</option>
+                    <option value="2BHK Interior">2 BHK</option>
+                    <option value="3BHK Interior">3 BHK</option>
+                    <option value="4BHK Interior">4 BHK</option>
+                    <option value="Banglow Interior">Banglow</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase font-mono font-bold text-muted-text block mb-1">
+                    Pune Location
+                  </label>
+                  <input
+                    type="text"
+                    value={testLocation}
+                    onChange={(e) => setTestLocation(e.target.value)}
+                    className="w-full h-9 rounded-input border border-border bg-surface px-3 text-xs text-ink focus:border-gold"
+                  />
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Button
+                  variant="bronze-glow"
+                  size="sm"
+                  onClick={handleRunTestLead}
+                  disabled={isTestingLead}
+                  className="btn-gold-luxe font-bold text-xs px-5 shadow-gold-sm"
+                >
+                  <Send className={cn('w-3.5 h-3.5 mr-1.5', isTestingLead && 'animate-spin')} />
+                  <span>{isTestingLead ? 'Sending & Checking Sheet...' : 'Dispatch Test Lead & Check Sheet'}</span>
+                </Button>
+
+                <a
+                  href={GOOGLE_SHEET_EDIT_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 rounded-input border border-border hover:border-gold bg-surface text-ink hover:text-gold text-xs font-medium flex items-center gap-1.5 transition-colors shadow-xs"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>View Google Sheet in New Tab</span>
+                </a>
+              </div>
+
+              {/* Result Diagnostics Card */}
+              {testResult && (
+                <div
+                  className={cn(
+                    'p-4 rounded-xl border text-xs space-y-2 animate-in fade-in',
+                    testResult.success
+                      ? 'bg-status-sage/10 border-status-sage/40 text-ink'
+                      : 'bg-status-clay/10 border-status-clay/40 text-ink'
+                  )}
+                >
+                  <div className="flex items-start gap-2.5">
+                    {testResult.success ? (
+                      <CheckCircle2 className="w-4 h-4 text-status-sage shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-status-clay shrink-0 mt-0.5" />
+                    )}
+                    <div className="space-y-1">
+                      <span className="font-bold block text-sm">
+                        {testResult.success ? 'Test Lead Dispatched Successfully' : 'Test Lead Dispatch Failed'}
+                      </span>
+                      <p className="text-muted-text text-[11px] leading-relaxed">
+                        {testResult.message}
+                      </p>
+                      {testResult.details && (
+                        <p className="text-muted-text text-[11px] font-mono">
+                          {testResult.details}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}

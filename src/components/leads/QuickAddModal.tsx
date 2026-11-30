@@ -3,6 +3,7 @@ import { useUiStore } from '@/store/useUiStore';
 import { useLeadStore } from '@/store/useLeadStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { LeadSource, PropertyType, ProjectType, LeadTemperature } from '@/types';
+import { isGoogleSheetWebhookConfigured } from '@/services/googleSheetService';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { X, Sparkles, AlertCircle, Check, ArrowRight } from 'lucide-react';
@@ -151,16 +152,23 @@ export function QuickAddModal() {
       requirementsNotes: notes,
     });
 
-    toast.success(`Lead ${newLead.leadCode} created successfully!`, {
-      description: `${newLead.name} added to Enquiry phase.`,
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          useLeadStore.getState().deleteLead(newLead.id);
-          toast('Lead creation undone');
+    const isWebhookActive = isGoogleSheetWebhookConfigured();
+    if (isWebhookActive) {
+      toast.success(`Lead ${newLead.leadCode} created & syncing to Google Sheet!`, {
+        description: `${newLead.name} (${newLead.propertyType}, ₹${(newLead.budget / 100000).toFixed(1)}L) saved to database and sent to live Google Sheet.`,
+      });
+    } else {
+      toast.success(`Lead ${newLead.leadCode} created in CRM database!`, {
+        description: 'Google Sheet live sync requires Webhook URL. Click below to connect in 30 seconds.',
+        action: {
+          label: 'Connect Sheet',
+          onClick: () => {
+            useUiStore.getState().setGoogleSheetModalOpen(true);
+          },
         },
-      },
-    });
+        duration: 9000,
+      });
+    }
 
     handleClose();
   };
