@@ -205,11 +205,23 @@ ALTER TABLE public.follow_ups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.quotations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
 
+-- Idempotent Policies: Drop if already existing before creating
+DROP POLICY IF EXISTS "Allow public full access to users" ON public.users;
 CREATE POLICY "Allow public full access to users" ON public.users FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to leads" ON public.leads;
 CREATE POLICY "Allow public full access to leads" ON public.leads FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to activities" ON public.activities;
 CREATE POLICY "Allow public full access to activities" ON public.activities FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to follow_ups" ON public.follow_ups;
 CREATE POLICY "Allow public full access to follow_ups" ON public.follow_ups FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to quotations" ON public.quotations;
 CREATE POLICY "Allow public full access to quotations" ON public.quotations FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to projects" ON public.projects;
 CREATE POLICY "Allow public full access to projects" ON public.projects FOR ALL USING (true) WITH CHECK (true);
 
 -- 9. ENABLE REALTIME REPLICATION
