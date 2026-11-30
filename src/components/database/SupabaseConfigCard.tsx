@@ -64,6 +64,9 @@ export function SupabaseConfigCard() {
   const quotations = useQuotationStore((s) => s.quotations);
   const projects = useProjectStore((s) => s.projects);
 
+  const projectRef = url?.split('//')[1]?.split('.')[0] || '';
+  const sqlEditorUrl = projectRef ? `https://supabase.com/dashboard/project/${projectRef}/sql/new` : 'https://supabase.com/dashboard';
+
   // Auto-check connection if already configured
   useEffect(() => {
     if (currentConfig.isConfigured) {
@@ -300,6 +303,41 @@ export function SupabaseConfigCard() {
         </div>
       )}
 
+      {/* Actionable Banner if Tables Not Created Yet */}
+      {connectionStatus.checked && connectionStatus.message.includes('Tables not created yet') && (
+        <div className="p-3.5 rounded-xl bg-status-ochre/15 border border-status-ochre/40 text-xs space-y-2.5 animate-in fade-in">
+          <div className="flex items-start gap-2.5">
+            <Sparkles className="w-4 h-4 text-status-ochre shrink-0 mt-0.5" />
+            <div className="space-y-1.5">
+              <span className="font-bold text-ink block text-sm">Action Required: Initialize Database Tables</span>
+              <p className="text-muted-text text-[11px] leading-relaxed">
+                Your new Supabase database host is live and connected! To create the <code>leads</code>, <code>follow_ups</code>, and <code>projects</code> tables, click below to open your SQL Editor, paste the SQL schema, and click <strong>RUN</strong>. Once created, click <strong>"Push Local Data to Cloud DB"</strong>.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCopySql}
+                  className="text-xs font-mono border-gold/40 text-gold hover:bg-gold/10 font-bold"
+                >
+                  <Copy className="w-3.5 h-3.5 mr-1" />
+                  {copiedSql ? 'Copied SQL Script!' : '1. Copy SQL Schema'}
+                </Button>
+                <a
+                  href={sqlEditorUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center px-3 py-1.5 rounded-input bg-gold text-ink font-bold text-xs shadow-gold-sm hover:opacity-90 transition-opacity"
+                >
+                  <span>2. Open Supabase SQL Editor</span>
+                  <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Quick 3-Step Setup Guidance */}
       <div className="p-3.5 rounded-xl bg-surface-subtle/80 border border-border/70 text-xs space-y-1.5">
         <span className="font-mono text-[10px] uppercase tracking-wider text-gold font-bold flex items-center gap-1.5">
@@ -375,6 +413,18 @@ export function SupabaseConfigCard() {
               <Copy className="w-3.5 h-3.5 mr-1.5" />
               {copiedSql ? 'Copied SQL Script!' : 'Copy Supabase SQL Setup'}
             </Button>
+
+            {projectRef && (
+              <a
+                href={sqlEditorUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center px-3 py-1.5 rounded-input border border-border hover:border-gold/40 bg-surface text-ink hover:text-gold text-xs font-mono transition-colors shadow-xs"
+              >
+                <span>SQL Editor</span>
+                <ExternalLink className="w-3 h-3 ml-1 text-gold" />
+              </a>
+            )}
 
             {(url || anonKey) && (
               <Button

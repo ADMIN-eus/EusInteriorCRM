@@ -8,12 +8,15 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { X, Sparkles, AlertCircle, Check, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
+import { cn, formatIndianPhoneInput, isValidIndianPhone } from '@/lib/utils';
 import { addDays, formatISO } from 'date-fns';
 
 const SOURCES: LeadSource[] = [
   'Meta Ads',
   'Google Ads',
+  'Channel Partner',
+  'Broker / Consultant',
+  'Direct Inbound',
   'Reference',
   'Personal reference',
   'BuyOut/Third-Party',
@@ -68,8 +71,10 @@ export function QuickAddModal() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [locality, setLocality] = useState('');
-  const [city, setCity] = useState('Bengaluru');
+  const [city, setCity] = useState('Pune');
   const [source, setSource] = useState<LeadSource>('Meta Ads');
+  const [isCustomSource, setIsCustomSource] = useState(false);
+  const [customSourceInput, setCustomSourceInput] = useState('');
   const [propertyType, setPropertyType] = useState<PropertyType>('3 BHK');
   const [isCustomPropertyType, setIsCustomPropertyType] = useState(false);
   const [customPropertyTypeInput, setCustomPropertyTypeInput] = useState('');
@@ -81,6 +86,11 @@ export function QuickAddModal() {
   const [assignedTo, setAssignedTo] = useState(currentUser.id);
   const [stylePreference, setStylePreference] = useState('Modern Minimalist');
   const [notes, setNotes] = useState('');
+
+  const handlePhoneChange = (valStr: string) => {
+    const formatted = formatIndianPhoneInput(valStr);
+    setPhone(formatted);
+  };
 
   const handleManualBudgetChange = (valStr: string) => {
     setManualBudgetInput(valStr);
@@ -107,6 +117,10 @@ export function QuickAddModal() {
     setPhone('');
     setEmail('');
     setLocality('');
+    setIsCustomSource(false);
+    setCustomSourceInput('');
+    setIsCustomPropertyType(false);
+    setCustomPropertyTypeInput('');
     setNotes('');
     setBudget(4500000);
     setManualBudgetInput('4500000');
@@ -129,15 +143,24 @@ export function QuickAddModal() {
       toast.error('Phone number is required');
       return;
     }
+    if (!isValidIndianPhone(phone)) {
+      toast.error('Invalid Phone Number', {
+        description: 'Phone number must have +91 and strictly 10 digits only (e.g. +91 9876543210)',
+      });
+      return;
+    }
+
+    const finalSource = isCustomSource && customSourceInput.trim() ? customSourceInput.trim() : source;
+    const finalPropType = isCustomPropertyType && customPropertyTypeInput.trim() ? customPropertyTypeInput.trim() : propertyType;
 
     const newLead = addLead({
       name: name.trim(),
-      phone: phone.trim().startsWith('+91') ? phone.trim() : `+91 ${phone.trim()}`,
+      phone: formatIndianPhoneInput(phone),
       email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '.')}@example.com`,
       city,
-      locality: locality.trim() || 'Indiranagar / Defence Colony',
-      source,
-      propertyType,
+      locality: locality.trim() || 'Baner / Pune',
+      source: finalSource,
+      propertyType: finalPropType,
       carpetArea: Number(carpetArea) || 2000,
       projectType,
       budget,
@@ -246,10 +269,18 @@ export function QuickAddModal() {
                     autoFocus
                   />
                   <Input
-                    label="Phone Number *"
-                    placeholder="e.g. 98200 11223"
+                    label="Phone Number (+91 & 10 digits only) *"
+                    placeholder="+91 9876543210"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => handlePhoneChange(e.target.value)}
+                    error={
+                      phone && !isValidIndianPhone(phone)
+                        ? 'Must be +91 followed by 10 digits only'
+                        : duplicate
+                        ? 'Potential duplicate phone number detected'
+                        : undefined
+                    }
+                    maxLength={15}
                     required
                   />
                 </div>
@@ -257,7 +288,7 @@ export function QuickAddModal() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Input
                     label="City & Locality"
-                    placeholder="e.g. Indiranagar, Bengaluru"
+                    placeholder="e.g. Baner, Pune"
                     value={locality}
                     onChange={(e) => setLocality(e.target.value)}
                   />
@@ -266,8 +297,15 @@ export function QuickAddModal() {
                       Lead Type / Source
                     </label>
                     <select
-                      value={source}
-                      onChange={(e) => setSource(e.target.value as LeadSource)}
+                      value={isCustomSource ? '__custom__' : source}
+                      onChange={(e) => {
+                        if (e.target.value === '__custom__') {
+                          setIsCustomSource(true);
+                        } else {
+                          setIsCustomSource(false);
+                          setSource(e.target.value as LeadSource);
+                        }
+                      }}
                       className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink focus:border-bronze focus:outline-none"
                     >
                       {SOURCES.map((s) => (
@@ -275,7 +313,18 @@ export function QuickAddModal() {
                           {s}
                         </option>
                       ))}
+                      <option value="__custom__">+ Other / Custom Lead Type (Manual)</option>
                     </select>
+                    {isCustomSource && (
+                      <input
+                        type="text"
+                        placeholder="Type custom lead type (e.g. Property Expo, WhatsApp)..."
+                        value={customSourceInput}
+                        onChange={(e) => setCustomSourceInput(e.target.value)}
+                        className="h-9 mt-1 rounded-input border border-gold bg-surface px-3 text-xs text-ink font-mono focus:outline-none animate-in fade-in"
+                        autoFocus
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -454,10 +503,18 @@ export function QuickAddModal() {
                     />
                     <div className="grid grid-cols-2 gap-3">
                       <Input
-                        label="Phone Number *"
-                        placeholder="98200 11223"
+                        label="Phone Number (+91 & 10 digits only) *"
+                        placeholder="+91 9876543210"
                         value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
+                        onChange={(e) => handlePhoneChange(e.target.value)}
+                        error={
+                          phone && !isValidIndianPhone(phone)
+                            ? 'Must be +91 followed by 10 digits only'
+                            : duplicate
+                            ? 'Potential duplicate phone number detected'
+                            : undefined
+                        }
+                        maxLength={15}
                         required
                       />
                       <Input
@@ -673,8 +730,15 @@ export function QuickAddModal() {
                           Lead Type / Source
                         </label>
                         <select
-                          value={source}
-                          onChange={(e) => setSource(e.target.value as LeadSource)}
+                          value={isCustomSource ? '__custom__' : source}
+                          onChange={(e) => {
+                            if (e.target.value === '__custom__') {
+                              setIsCustomSource(true);
+                            } else {
+                              setIsCustomSource(false);
+                              setSource(e.target.value as LeadSource);
+                            }
+                          }}
                           className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink"
                         >
                           {SOURCES.map((s) => (
@@ -682,7 +746,18 @@ export function QuickAddModal() {
                               {s}
                             </option>
                           ))}
+                          <option value="__custom__">+ Other / Custom Lead Type (Manual)</option>
                         </select>
+                        {isCustomSource && (
+                          <input
+                            type="text"
+                            placeholder="Type custom lead type (e.g. Property Expo)..."
+                            value={customSourceInput}
+                            onChange={(e) => setCustomSourceInput(e.target.value)}
+                            className="h-9 mt-1 rounded-input border border-gold bg-surface px-3 text-xs text-ink font-mono focus:outline-none animate-in fade-in"
+                            autoFocus
+                          />
+                        )}
                       </div>
 
                       <div className="flex flex-col gap-1.5">

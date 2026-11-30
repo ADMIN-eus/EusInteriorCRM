@@ -1044,6 +1044,102 @@ describe('14. Live Google Sheet Synchronization & Webhook Lead Dispatch Engine',
   });
 });
 
+describe('15. Phone Number Strict Indian Formatting (+91 and 10 Digits Only) & Dynamic Lead Types', () => {
+  test('formatIndianPhoneInput ensures strictly +91 prefix and limits to 10 digits', async () => {
+    const { formatIndianPhoneInput, isValidIndianPhone } = await import('@/lib/utils');
+
+    // Test raw 10 digits
+    expect(formatIndianPhoneInput('9876543210')).toBe('+91 9876543210');
+    expect(isValidIndianPhone('9876543210')).toBe(true);
+
+    // Test with existing +91
+    expect(formatIndianPhoneInput('+91 9876543210')).toBe('+91 9876543210');
+    expect(isValidIndianPhone('+91 9876543210')).toBe(true);
+
+    // Test with 91 prefix without plus
+    expect(formatIndianPhoneInput('919876543210')).toBe('+91 9876543210');
+    expect(isValidIndianPhone('919876543210')).toBe(true);
+
+    // Test partial typing
+    expect(formatIndianPhoneInput('98765')).toBe('+91 98765');
+    expect(isValidIndianPhone('98765')).toBe(false);
+
+    // Test truncation of excess digits beyond 10
+    expect(formatIndianPhoneInput('9876543210999')).toBe('+91 9876543210');
+
+    // Test invalid lengths
+    expect(isValidIndianPhone('+91 987654321')).toBe(false); // 9 digits
+    expect(isValidIndianPhone('+91 98765432101')).toBe(false); // 11 digits
+    expect(isValidIndianPhone('')).toBe(false);
+  });
+
+  test('LeadSource supports Channel Partner, Broker, and custom string lead types', async () => {
+    const { useLeadStore } = await import('@/store/useLeadStore');
+
+    // Create lead with new Channel Partner source
+    const cpLead = useLeadStore.getState().addLead({
+      name: 'Ananya Deshmukh',
+      phone: '+91 9823456780',
+      email: 'ananya@example.com',
+      city: 'Pune',
+      locality: 'Kothrud, Pune',
+      source: 'Channel Partner',
+      propertyType: '3 BHK',
+      carpetArea: 1450,
+      projectType: 'Full Home',
+      budget: 5500000,
+      expectedPossessionDate: '2026-12-31',
+      stylePreference: ['Modern Luxury'],
+      temperature: 'hot',
+      stage: 'new_lead',
+      assignedTo: 'user-1',
+      expectedValue: 5500000,
+      winProbability: 75,
+      tags: ['Channel Partner', '55L Budget'],
+    });
+
+    expect(cpLead.source).toBe('Channel Partner');
+    expect(cpLead.phone).toBe('+91 9823456780');
+
+    // Create lead with custom manual lead type
+    const customTypeLead = useLeadStore.getState().addLead({
+      name: 'Rohan Kulkarni',
+      phone: '+91 9811223344',
+      email: 'rohan@example.com',
+      city: 'Pune',
+      locality: 'Wakad, Pune',
+      source: 'Pune Property Expo 2026',
+      propertyType: 'Banglow',
+      carpetArea: 3200,
+      projectType: 'Full Home',
+      budget: 8500000,
+      expectedPossessionDate: '2027-03-31',
+      stylePreference: ['Neo Classical'],
+      temperature: 'hot',
+      stage: 'new_lead',
+      assignedTo: 'user-1',
+      expectedValue: 8500000,
+      winProbability: 80,
+      tags: ['Custom Source', 'Banglow'],
+    });
+
+    expect(customTypeLead.source).toBe('Pune Property Expo 2026');
+    expect(customTypeLead.propertyType).toBe('Banglow');
+  });
+
+  test('Supabase service config purges decommissioned host and detects active project', async () => {
+    const { getSupabaseConfig, STORAGE_KEY_URL, STORAGE_KEY_ANON } = await import('@/services/supabaseService');
+
+    // Simulate old decommissioned host in localStorage
+    localStorage.setItem(STORAGE_KEY_URL, 'https://hwmaoykyofjdrjzzuprg.supabase.co');
+    localStorage.setItem(STORAGE_KEY_ANON, 'old_key');
+
+    const config = getSupabaseConfig();
+    expect(config.url).not.toContain('hwmaoykyofjdrjzzuprg');
+    expect(localStorage.getItem(STORAGE_KEY_URL)).toBeNull();
+  });
+});
+
 
 
 

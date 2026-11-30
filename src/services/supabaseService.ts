@@ -2,8 +2,16 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Lead, Activity, FollowUp, Quotation, Project, User } from '@/types';
 import { logger } from '@/lib/logger';
 
-const STORAGE_KEY_URL = 'eus_supabase_url';
-const STORAGE_KEY_ANON = 'eus_supabase_anon_key';
+export const STORAGE_KEY_URL = 'eus_supabase_url';
+export const STORAGE_KEY_ANON = 'eus_supabase_anon_key';
+
+function getSafeStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+    if (typeof localStorage !== 'undefined') return localStorage;
+  } catch {}
+  return null;
+}
 
 export interface SupabaseConfig {
   url: string;
@@ -21,11 +29,23 @@ export function getSupabaseConfig(): SupabaseConfig {
   const envUrl = (import.meta as any).env?.VITE_SUPABASE_URL || '';
   const envKey = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '';
 
-  const storedUrl = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY_URL) || '' : '';
-  const storedKey = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY_ANON) || '' : '';
+  const storage = getSafeStorage();
+  const storedUrl = storage ? storage.getItem(STORAGE_KEY_URL) || '' : '';
+  const storedKey = storage ? storage.getItem(STORAGE_KEY_ANON) || '' : '';
 
-  const url = storedUrl.trim() || envUrl.trim();
-  const anonKey = storedKey.trim() || envKey.trim();
+  // If stored URL points to the old decommissioned host, purge it immediately so new env URL is active
+  if (storedUrl.includes('hwmaoykyofjdrjzzuprg') && storage) {
+    try {
+      storage.removeItem(STORAGE_KEY_URL);
+      storage.removeItem(STORAGE_KEY_ANON);
+    } catch {}
+  }
+
+  const cleanStoredUrl = storedUrl && !storedUrl.includes('hwmaoykyofjdrjzzuprg') ? storedUrl : '';
+  const cleanStoredKey = storedKey && !storedUrl.includes('hwmaoykyofjdrjzzuprg') ? storedKey : '';
+
+  const url = (cleanStoredUrl.trim() || envUrl.trim());
+  const anonKey = (cleanStoredKey.trim() || envKey.trim());
 
   return {
     url,
@@ -41,17 +61,18 @@ export function setSupabaseConfig(url: string, anonKey: string): void {
   const cleanUrl = url.trim();
   const cleanKey = anonKey.trim();
 
-  if (typeof window !== 'undefined') {
+  const storage = getSafeStorage();
+  if (storage) {
     if (cleanUrl) {
-      localStorage.setItem(STORAGE_KEY_URL, cleanUrl);
+      storage.setItem(STORAGE_KEY_URL, cleanUrl);
     } else {
-      localStorage.removeItem(STORAGE_KEY_URL);
+      storage.removeItem(STORAGE_KEY_URL);
     }
 
     if (cleanKey) {
-      localStorage.setItem(STORAGE_KEY_ANON, cleanKey);
+      storage.setItem(STORAGE_KEY_ANON, cleanKey);
     } else {
-      localStorage.removeItem(STORAGE_KEY_ANON);
+      storage.removeItem(STORAGE_KEY_ANON);
     }
   }
 

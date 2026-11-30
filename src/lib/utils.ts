@@ -170,3 +170,30 @@ export function numberToIndianWords(num: number): string {
   return result ? `${result} Rupees Only` : 'Zero Rupees Only';
 }
 
+/**
+ * Formats a phone input to strictly +91 followed by up to 10 digits only
+ */
+export function formatIndianPhoneInput(raw: string): string {
+  if (!raw) return '';
+  let digits = raw.replace(/[^0-9]/g, '');
+  if (digits.startsWith('91') && digits.length > 10) {
+    digits = digits.slice(2);
+  }
+  const tenDigits = digits.slice(0, 10);
+  if (!tenDigits) return '';
+  return `+91 ${tenDigits}`;
+}
+
+/**
+ * Validates that a phone number has +91 and strictly 10 digits
+ */
+export function isValidIndianPhone(phone: string): boolean {
+  if (!phone) return false;
+  let digits = phone.replace(/[^0-9]/g, '');
+  if (digits.startsWith('91') && digits.length > 10) {
+    digits = digits.slice(2);
+  }
+  return digits.length === 10;
+}
+
+
