@@ -57,7 +57,7 @@ export function FollowUps() {
   const { leads } = useLeadStore();
   const { currentUser } = useAuthStore();
   const { currency, setGoogleSheetModalOpen } = useUiStore();
-  const { isOwner, isManager } = usePermission();
+  const { canViewAllLeads } = usePermission();
   const navigate = useNavigate();
 
   // State
@@ -115,10 +115,10 @@ export function FollowUps() {
     });
   }, [followUps, leads]);
 
-  // Filter based on roles, zone, and date
+  // Filter based on visibility permissions, zone, and date
   const filteredFollowUps = useMemo(() => {
     return enrichedFollowUps.filter((f) => {
-      if (!isOwner && !isManager && f.assignedTo !== currentUser.id) {
+      if (!canViewAllLeads && f.assignedTo !== currentUser.id) {
         return false;
       }
       if (selectedZone !== 'all') {
@@ -130,7 +130,7 @@ export function FollowUps() {
       }
       return true;
     });
-  }, [enrichedFollowUps, isOwner, isManager, currentUser.id, selectedZone]);
+  }, [enrichedFollowUps, canViewAllLeads, currentUser.id, selectedZone]);
 
   const overdueList = useMemo(() => {
     return filteredFollowUps.filter((f) => {

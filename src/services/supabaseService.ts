@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { Lead, Activity, FollowUp, Quotation, Project, User } from '@/types';
+import { Lead, Activity, FollowUp, Quotation, Project, User, AuditLog } from '@/types';
 import { logger } from '@/lib/logger';
 
 export const STORAGE_KEY_URL = 'eus_supabase_url';
@@ -397,19 +397,8 @@ export async function deleteLeadFromSupabase(leadId: string): Promise<boolean> {
   }
 }
 
-export async function fetchActivitiesFromSupabase(leadId?: string): Promise<Activity[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
-
-  let query = client.from('activities').select('*').order('timestamp', { ascending: false });
-  if (leadId) {
-    query = query.eq('lead_id', leadId);
-  }
-
-  const { data, error } = await query;
-  if (error) return [];
-
-  return (data || []).map((row) => ({
+export function mapRowToActivity(row: Record<string, any>): Activity {
+  return {
     id: row.id,
     leadId: row.lead_id,
     type: row.type,
@@ -427,7 +416,22 @@ export async function fetchActivitiesFromSupabase(leadId?: string): Promise<Acti
     attachmentName: row.attachment_name,
     attachmentUrl: row.attachment_url,
     metadata: row.metadata || {},
-  }));
+  };
+}
+
+export async function fetchActivitiesFromSupabase(leadId?: string): Promise<Activity[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  let query = client.from('activities').select('*').order('timestamp', { ascending: false });
+  if (leadId) {
+    query = query.eq('lead_id', leadId);
+  }
+
+  const { data, error } = await query;
+  if (error) return [];
+
+  return (data || []).map(mapRowToActivity);
 }
 
 export async function pushActivityToSupabase(activity: Activity): Promise<boolean> {
@@ -467,14 +471,8 @@ export async function pushActivityToSupabase(activity: Activity): Promise<boolea
   }
 }
 
-export async function fetchFollowUpsFromSupabase(): Promise<FollowUp[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
-
-  const { data, error } = await client.from('follow_ups').select('*').order('due_date', { ascending: true });
-  if (error) return [];
-
-  return (data || []).map((row) => ({
+export function mapRowToFollowUp(row: Record<string, any>): FollowUp {
+  return {
     id: row.id,
     leadId: row.lead_id,
     leadName: row.lead_name,
@@ -500,7 +498,17 @@ export async function fetchFollowUpsFromSupabase(): Promise<FollowUp[]> {
     createdAt: row.created_at,
     createdBy: row.created_by,
     createdByName: row.created_by_name,
-  }));
+  };
+}
+
+export async function fetchFollowUpsFromSupabase(): Promise<FollowUp[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client.from('follow_ups').select('*').order('due_date', { ascending: true });
+  if (error) return [];
+
+  return (data || []).map(mapRowToFollowUp);
 }
 
 export async function pushFollowUpToSupabase(followUp: FollowUp): Promise<boolean> {
@@ -559,14 +567,8 @@ export async function deleteFollowUpFromSupabase(followUpId: string): Promise<bo
   }
 }
 
-export async function fetchQuotationsFromSupabase(): Promise<Quotation[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
-
-  const { data, error } = await client.from('quotations').select('*').order('created_at', { ascending: false });
-  if (error) return [];
-
-  return (data || []).map((row) => ({
+export function mapRowToQuotation(row: Record<string, any>): Quotation {
+  return {
     id: row.id,
     leadId: row.lead_id,
     leadName: row.lead_name,
@@ -587,7 +589,17 @@ export async function fetchQuotationsFromSupabase(): Promise<Quotation[]> {
     createdAt: row.created_at || new Date().toISOString(),
     createdBy: row.created_by || '',
     pdfUrl: row.pdf_url || undefined,
-  }));
+  };
+}
+
+export async function fetchQuotationsFromSupabase(): Promise<Quotation[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client.from('quotations').select('*').order('created_at', { ascending: false });
+  if (error) return [];
+
+  return (data || []).map(mapRowToQuotation);
 }
 
 export async function pushQuotationToSupabase(quote: Quotation): Promise<boolean> {
@@ -630,14 +642,20 @@ export async function pushQuotationToSupabase(quote: Quotation): Promise<boolean
   }
 }
 
-export async function fetchProjectsFromSupabase(): Promise<Project[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
+function serializeProjectSiteUpdates(proj: Project): any[] {
+  const baseUpdates = (proj.siteUpdates || []).filter((u: any) => u?.id !== '__daily_work_logs__');
+  if (proj.dailyWorkLogs && proj.dailyWorkLogs.length > 0) {
+    return [...baseUpdates, { id: '__daily_work_logs__', items: proj.dailyWorkLogs }];
+  }
+  return baseUpdates;
+}
 
-  const { data, error } = await client.from('projects').select('*').order('created_at', { ascending: false });
-  if (error) return [];
+export function mapRowToProject(row: Record<string, any>): Project {
+  const rawSiteUpdates = Array.isArray(row.site_updates) ? row.site_updates : [];
+  const dailyLogContainer = rawSiteUpdates.find((u: any) => u?.id === '__daily_work_logs__');
+  const cleanSiteUpdates = rawSiteUpdates.filter((u: any) => u?.id !== '__daily_work_logs__');
 
-  return (data || []).map((row) => ({
+  return {
     id: row.id,
     leadId: row.lead_id,
     leadCode: row.lead_code,
@@ -658,9 +676,20 @@ export async function fetchProjectsFromSupabase(): Promise<Project[]> {
     progressPercent: Number(row.progress_percent) || 0,
     milestones: Array.isArray(row.milestones) ? row.milestones : [],
     payments: Array.isArray(row.payments) ? row.payments : [],
-    siteUpdates: Array.isArray(row.site_updates) ? row.site_updates : [],
+    siteUpdates: cleanSiteUpdates,
+    dailyWorkLogs: Array.isArray(dailyLogContainer?.items) ? dailyLogContainer.items : [],
     checklist: Array.isArray(row.checklist) ? row.checklist : [],
-  }));
+  };
+}
+
+export async function fetchProjectsFromSupabase(): Promise<Project[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client.from('projects').select('*').order('created_at', { ascending: false });
+  if (error) return [];
+
+  return (data || []).map(mapRowToProject);
 }
 
 export async function pushProjectToSupabase(proj: Project): Promise<boolean> {
@@ -689,7 +718,7 @@ export async function pushProjectToSupabase(proj: Project): Promise<boolean> {
       progress_percent: proj.progressPercent,
       milestones: proj.milestones || [],
       payments: proj.payments || [],
-      site_updates: proj.siteUpdates || [],
+      site_updates: serializeProjectSiteUpdates(proj),
       checklist: proj.checklist || [],
       created_at: new Date().toISOString(),
     };
@@ -749,6 +778,17 @@ export async function fetchGoogleSheetWebhookFromSupabase(): Promise<string> {
   }
 }
 
+const SYSTEM_ROW_IDS = new Set([
+  'sys-webhook-config',
+  'sys-audit-logs',
+  'sys-login-events',
+  'sys-deleted-ids',
+]);
+
+export function isSystemUserId(id?: string): boolean {
+  return Boolean(id && (id.startsWith('sys-') || SYSTEM_ROW_IDS.has(id) || id === 'guest'));
+}
+
 /**
  * Users & Team Management Sync Helpers (Supabase public.users)
  */
@@ -759,6 +799,7 @@ export function mapUserToRow(user: User): Record<string, any> {
     password: user.password || '',
     requireOtp: user.requireOtp !== undefined ? user.requireOtp : true,
     lastLoginAt: user.lastLoginAt || '',
+    currentSessionId: user.currentSessionId || '',
   };
 
   return {
@@ -790,6 +831,7 @@ export function mapRowToUser(row: Record<string, any>): User {
     password: authMeta.password || undefined,
     requireOtp: authMeta.requireOtp !== undefined ? Boolean(authMeta.requireOtp) : true,
     lastLoginAt: authMeta.lastLoginAt || undefined,
+    currentSessionId: authMeta.currentSessionId || undefined,
     email: row.email || '',
     role: row.role || 'sales_executive',
     phone: row.phone || '',
@@ -811,7 +853,7 @@ export async function fetchUsersFromSupabase(): Promise<User[]> {
     const { data, error } = await client
       .from('users')
       .select('*')
-      .neq('id', 'sys-webhook-config')
+      .not('id', 'like', 'sys-%')
       .order('joined_at', { ascending: true });
 
     if (error) {
@@ -819,7 +861,9 @@ export async function fetchUsersFromSupabase(): Promise<User[]> {
       return [];
     }
 
-    return (data || []).map(mapRowToUser);
+    return (data || [])
+      .filter((r) => !isSystemUserId(r.id))
+      .map(mapRowToUser);
   } catch (err) {
     console.warn('[Supabase Fetch Users Exception]', err);
     return [];
@@ -827,7 +871,7 @@ export async function fetchUsersFromSupabase(): Promise<User[]> {
 }
 
 export async function pushUserToSupabase(user: User): Promise<boolean> {
-  if (!user || user.id === 'guest' || user.id === 'sys-webhook-config') return false;
+  if (!user || isSystemUserId(user.id)) return false;
   const client = getSupabaseClient();
   if (!client) return false;
 
@@ -846,7 +890,7 @@ export async function pushUserToSupabase(user: User): Promise<boolean> {
 }
 
 export async function pushAllUsersToSupabase(users: User[]): Promise<boolean> {
-  const validUsers = (users || []).filter((u) => u && u.id !== 'guest' && u.id !== 'sys-webhook-config');
+  const validUsers = (users || []).filter((u) => u && !isSystemUserId(u.id));
   if (validUsers.length === 0) return true;
   const client = getSupabaseClient();
   if (!client) return false;
@@ -855,7 +899,6 @@ export async function pushAllUsersToSupabase(users: User[]): Promise<boolean> {
     const rows = validUsers.map(mapUserToRow);
     const { error } = await client.from('users').upsert(rows);
     if (error) {
-      // Fallback row-by-row so one email conflict never blocks other users
       let ok = true;
       for (const u of validUsers) {
         const res = await pushUserToSupabase(u);
@@ -870,12 +913,189 @@ export async function pushAllUsersToSupabase(users: User[]): Promise<boolean> {
 }
 
 export async function deleteUserFromSupabase(userId: string): Promise<boolean> {
-  if (!userId || userId === 'sys-webhook-config') return false;
+  if (!userId || isSystemUserId(userId)) return false;
   const client = getSupabaseClient();
   if (!client) return false;
 
   try {
     const { error } = await client.from('users').delete().eq('id', userId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Backend Persistence for Audit Logs, Login Events & Multi-Device Delete Tombstones
+// -----------------------------------------------------------------------------
+
+export interface LoginEventRecord {
+  id: string;
+  eventType: 'login_success' | 'login_failed' | 'lockout_triggered' | 'logout';
+  userId?: string;
+  userName?: string;
+  usernameOrIdentifier?: string;
+  role?: string;
+  sessionId?: string;
+  userAgent?: string;
+  timestamp: string;
+  details?: string;
+}
+
+export async function fetchAuditLogsFromSupabase(): Promise<AuditLog[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  try {
+    const { data, error } = await client
+      .from('users')
+      .select('permissions')
+      .eq('id', 'sys-audit-logs')
+      .maybeSingle();
+
+    if (error || !data) return [];
+    const logs = data.permissions?.logs;
+    return Array.isArray(logs) ? logs : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function pushAuditLogsToSupabase(logs: AuditLog[]): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+
+  try {
+    const trimmed = (logs || []).slice(0, 500);
+    const { error } = await client.from('users').upsert({
+      id: 'sys-audit-logs',
+      name: 'System Audit Logs',
+      email: 'audit-logs@system.eus',
+      role: 'system',
+      status: 'active',
+      permissions: { logs: trimmed },
+      updated_at: new Date().toISOString(),
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function pushAuditLogToSupabase(newLog: AuditLog): Promise<boolean> {
+  const existing = await fetchAuditLogsFromSupabase();
+  const deduped = [newLog, ...existing.filter((l) => l.id !== newLog.id)].slice(0, 500);
+  return pushAuditLogsToSupabase(deduped);
+}
+
+export async function clearAuditLogsInSupabase(): Promise<boolean> {
+  return pushAuditLogsToSupabase([]);
+}
+
+export async function fetchLoginEventsFromSupabase(): Promise<LoginEventRecord[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  try {
+    const { data, error } = await client
+      .from('users')
+      .select('permissions')
+      .eq('id', 'sys-login-events')
+      .maybeSingle();
+
+    if (error || !data) return [];
+    const events = data.permissions?.events;
+    return Array.isArray(events) ? events : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function pushLoginEventToSupabase(event: LoginEventRecord): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+
+  try {
+    const existing = await fetchLoginEventsFromSupabase();
+    const updated = [event, ...existing.filter((e) => e.id !== event.id)].slice(0, 500);
+    const { error } = await client.from('users').upsert({
+      id: 'sys-login-events',
+      name: 'System Login Telemetry',
+      email: 'login-events@system.eus',
+      role: 'system',
+      status: 'active',
+      permissions: { events: updated },
+      updated_at: new Date().toISOString(),
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export type TombstoneEntityType = 'leads' | 'follow_ups' | 'users' | 'quotations' | 'projects';
+export type DeletionTombstones = Record<TombstoneEntityType, Record<string, string>>;
+
+export async function fetchDeletionTombstones(): Promise<DeletionTombstones> {
+  const empty: DeletionTombstones = { leads: {}, follow_ups: {}, users: {}, quotations: {}, projects: {} };
+  const client = getSupabaseClient();
+  if (!client) return empty;
+
+  try {
+    const { data, error } = await client
+      .from('users')
+      .select('permissions')
+      .eq('id', 'sys-deleted-ids')
+      .maybeSingle();
+
+    if (error || !data || !data.permissions) return empty;
+    return {
+      leads: data.permissions.leads || {},
+      follow_ups: data.permissions.follow_ups || {},
+      users: data.permissions.users || {},
+      quotations: data.permissions.quotations || {},
+      projects: data.permissions.projects || {},
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export async function recordDeletionTombstones(
+  entityType: TombstoneEntityType,
+  ids: string[]
+): Promise<boolean> {
+  if (!ids || ids.length === 0) return true;
+  const client = getSupabaseClient();
+  if (!client) return false;
+
+  try {
+    const current = await fetchDeletionTombstones();
+    const now = new Date().toISOString();
+    const bucket = { ...(current[entityType] || {}) };
+    ids.forEach((id) => {
+      if (id) bucket[id] = now;
+    });
+
+    // Keep latest 500 tombstones per entity type
+    const entries = Object.entries(bucket)
+      .sort((a, b) => b[1].localeCompare(a[1]))
+      .slice(0, 500);
+
+    const nextTombstones: DeletionTombstones = {
+      ...current,
+      [entityType]: Object.fromEntries(entries),
+    };
+
+    const { error } = await client.from('users').upsert({
+      id: 'sys-deleted-ids',
+      name: 'System Deletion Tombstones',
+      email: 'deleted-ids@system.eus',
+      role: 'system',
+      status: 'active',
+      permissions: nextTombstones,
+      updated_at: now,
+    });
     return !error;
   } catch {
     return false;
@@ -1026,7 +1246,7 @@ export async function pushAllLocalDataToSupabase(data: {
       progress_percent: p.progressPercent,
       milestones: p.milestones || [],
       payments: p.payments || [],
-      site_updates: p.siteUpdates || [],
+      site_updates: serializeProjectSiteUpdates(p),
       checklist: p.checklist || [],
       created_at: new Date().toISOString(),
     }));
@@ -1035,7 +1255,7 @@ export async function pushAllLocalDataToSupabase(data: {
   }
 
   // 6. Users & Studio Team
-  const validUsers = (data.users || []).filter((u) => u && u.id !== 'guest' && u.id !== 'sys-webhook-config');
+  const validUsers = (data.users || []).filter((u) => u && !isSystemUserId(u.id));
   if (validUsers.length > 0) {
     await pushAllUsersToSupabase(validUsers);
   }
@@ -1050,12 +1270,15 @@ export async function pushAllLocalDataToSupabase(data: {
 }
 
 /**
- * Subscribes to real-time changes on leads and follow-ups
+ * Subscribes to real-time INSERT / UPDATE / DELETE changes across all CRM tables
  */
 export function subscribeToSupabaseRealtime(callbacks: {
   onLeadChange?: (payload: any) => void;
   onFollowUpChange?: (payload: any) => void;
   onActivityChange?: (payload: any) => void;
+  onQuotationChange?: (payload: any) => void;
+  onProjectChange?: (payload: any) => void;
+  onUserChange?: (payload: any) => void;
 }): () => void {
   const client = getSupabaseClient();
   if (!client) return () => {};
@@ -1081,6 +1304,27 @@ export function subscribeToSupabaseRealtime(callbacks: {
       { event: '*', schema: 'public', table: 'activities' },
       (payload) => {
         callbacks.onActivityChange?.(payload);
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'quotations' },
+      (payload) => {
+        callbacks.onQuotationChange?.(payload);
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'projects' },
+      (payload) => {
+        callbacks.onProjectChange?.(payload);
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'users' },
+      (payload) => {
+        callbacks.onUserChange?.(payload);
       }
     )
     .subscribe();

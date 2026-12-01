@@ -54,28 +54,28 @@ export function Dashboard() {
   const leads = useLeadStore((s) => s.leads);
   const followUps = useFollowUpStore((s) => s.followUps);
   const quotations = useQuotationStore((s) => s.quotations);
-  const { isOwner, isManager, isSalesExecutive } = usePermission();
+  const { isOwner, isManager, isSalesExecutive, canViewAllLeads } = usePermission();
   const { currency, setExecutiveBriefingOpen, setQuickAddModalOpen } = useUiStore();
   const navigate = useNavigate();
 
   const [timeHorizon, setTimeHorizon] = useState<'month' | 'quarter' | 'year'>('month');
 
-  // Filter leads based on role - memoized
+  // Filter leads based on visibility permissions - memoized
   const relevantLeads = useMemo(() => {
-    return isOwner || isManager
+    return canViewAllLeads
       ? leads
       : leads.filter((l) => l.assignedTo === currentUser.id);
-  }, [isOwner, isManager, leads, currentUser.id]);
+  }, [canViewAllLeads, leads, currentUser.id]);
 
   // Today's focus metrics - memoized
   const todayFollowUps = useMemo(() => {
     return followUps.filter(
       (f) =>
-        (isOwner || isManager || f.assignedTo === currentUser.id) &&
+        (canViewAllLeads || f.assignedTo === currentUser.id) &&
         f.status === 'pending' &&
         isToday(parseISO(`${f.dueDate}T00:00:00`))
     );
-  }, [followUps, isOwner, isManager, currentUser.id]);
+  }, [followUps, canViewAllLeads, currentUser.id]);
 
   const hotUntouchedLeads = useMemo(() => {
     return relevantLeads.filter(

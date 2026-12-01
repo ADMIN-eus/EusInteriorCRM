@@ -105,7 +105,7 @@ export const SEED_USERS: User[] = [
     password: 'sales',
     requireOtp: true,
     permissions: {
-      canViewAllLeads: false,
+      canViewAllLeads: true,
       canCreateLeads: true,
       canEditLeads: true,
       canDeleteLeads: false,
@@ -135,7 +135,7 @@ export const SEED_USERS: User[] = [
     password: 'sales',
     requireOtp: true,
     permissions: {
-      canViewAllLeads: false,
+      canViewAllLeads: true,
       canCreateLeads: true,
       canEditLeads: true,
       canDeleteLeads: false,
@@ -165,7 +165,7 @@ export const SEED_USERS: User[] = [
     password: 'sales',
     requireOtp: true,
     permissions: {
-      canViewAllLeads: false,
+      canViewAllLeads: true,
       canCreateLeads: true,
       canEditLeads: true,
       canDeleteLeads: false,
@@ -195,7 +195,7 @@ export const SEED_USERS: User[] = [
     password: 'sales',
     requireOtp: true,
     permissions: {
-      canViewAllLeads: false,
+      canViewAllLeads: true,
       canCreateLeads: true,
       canEditLeads: true,
       canDeleteLeads: false,

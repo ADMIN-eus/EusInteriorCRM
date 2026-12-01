@@ -3,8 +3,12 @@ import { persist } from 'zustand/middleware';
 import { FollowUp, FollowUpStatus, StageId } from '@/types';
 import { SEED_FOLLOWUPS } from '@/data/seed';
 import { formatISO } from 'date-fns';
-import { pushFollowUpToSupabase, deleteFollowUpFromSupabase, pushLeadToSupabase } from '@/services/supabaseService';
-import { pushFollowUpToMongo, deleteFollowUpFromMongo } from '@/services/mongoService';
+import {
+  pushFollowUpToSupabase,
+  deleteFollowUpFromSupabase,
+  pushLeadToSupabase,
+  recordDeletionTombstones,
+} from '@/services/supabaseService';
 import {
   saveFollowUpToDb,
   saveFollowUpsToDb,
@@ -67,7 +71,6 @@ export const useFollowUpStore = create<FollowUpState>()(
           followUps: [newFu, ...state.followUps],
         }));
         saveFollowUpToDb(newFu).catch(() => {});
-        pushFollowUpToMongo(newFu).catch(() => {});
         const parentLead = useLeadStore.getState().getLeadById(data.leadId);
         pushFollowUpToSupabase(newFu)
           .then((ok) => {
@@ -145,7 +148,6 @@ export const useFollowUpStore = create<FollowUpState>()(
         if (updated) {
           saveFollowUpToDb(updated).catch(() => {});
           pushFollowUpToSupabase(updated).catch(() => {});
-          pushFollowUpToMongo(updated).catch(() => {});
           const lead = useLeadStore.getState().getLeadById(updated.leadId);
           if (lead) {
             auditLog({
@@ -201,7 +203,6 @@ export const useFollowUpStore = create<FollowUpState>()(
         if (updated) {
           saveFollowUpToDb(updated).catch(() => {});
           pushFollowUpToSupabase(updated).catch(() => {});
-          pushFollowUpToMongo(updated).catch(() => {});
           const lead = useLeadStore.getState().getLeadById(updated.leadId);
           if (lead) {
             auditLog({
@@ -255,7 +256,7 @@ export const useFollowUpStore = create<FollowUpState>()(
         }));
         deleteFollowUpFromDb(id).catch(() => {});
         deleteFollowUpFromSupabase(id).catch(() => {});
-        deleteFollowUpFromMongo(id).catch(() => {});
+        recordDeletionTombstones('follow_ups', [id]).catch(() => {});
       },
 
       getFollowUpsForLead: (leadId) => {

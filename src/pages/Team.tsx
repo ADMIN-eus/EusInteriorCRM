@@ -109,7 +109,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canAccessReports: true,
   },
   sales_executive: {
-    canViewAllLeads: false, // only assigned leads by default
+    canViewAllLeads: true, // shared pipeline visibility across logins
     canCreateLeads: true,
     canEditLeads: true,
     canDeleteLeads: false,
@@ -128,7 +128,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canAccessReports: false,
   },
   designer: {
-    canViewAllLeads: false,
+    canViewAllLeads: true,
     canCreateLeads: false,
     canEditLeads: true,
     canDeleteLeads: false,

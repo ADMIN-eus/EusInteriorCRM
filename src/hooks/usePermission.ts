@@ -12,9 +12,9 @@ export function usePermission() {
   const isSalesExecutive = role === 'sales_executive';
   const isDesigner = role === 'designer';
 
-  // Lead Permissions with granular overrides
+  // Lead Permissions with granular overrides (all logins see shared leads by default)
   const canViewAllLeads =
-    perms.canViewAllLeads !== undefined ? perms.canViewAllLeads : (isAdmin || isManager);
+    perms.canViewAllLeads !== undefined ? perms.canViewAllLeads : true;
   const canCreateLeads = perms.canCreateLeads !== undefined ? perms.canCreateLeads : true;
   const canEditLeads = perms.canEditLeads !== undefined ? perms.canEditLeads : true;
   const canDeleteLead =

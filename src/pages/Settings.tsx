@@ -30,7 +30,6 @@ import { cn } from '@/lib/utils';
 import { DEFAULT_SHEET_ID, GOOGLE_SHEET_EDIT_URL } from '@/services/googleSheetService';
 import { DatabaseStatusCard } from '@/components/database/DatabaseStatusCard';
 import { SupabaseConfigCard } from '@/components/database/SupabaseConfigCard';
-import { MongoConfigCard } from '@/components/database/MongoConfigCard';
 
 export function Settings() {
   const {
@@ -216,10 +215,7 @@ export function Settings() {
       {/* 2a. Client-Side Persistent Database (IndexedDB) */}
       <DatabaseStatusCard />
 
-      {/* 2b. Primary Cloud Database (MongoDB Atlas) */}
-      <MongoConfigCard />
-
-      {/* 2c. Secondary Cloud Database (Supabase PostgreSQL) Console */}
+      {/* 2b. Primary Real-Time Cloud Database (Supabase PostgreSQL) */}
       <SupabaseConfigCard />
 
       {/* 2c. Google Sheets Two-Way Integration Console */}

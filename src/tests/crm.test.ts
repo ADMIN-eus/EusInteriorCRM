@@ -1248,12 +1248,12 @@ describe('16. Cloud Sync Persistence & Date/Sheet Hardening', () => {
 });
 
 describe('17. Vercel SPA Routing & User Database Sync', () => {
-  test('vercel.json configures SPA rewrite to /index.html while keeping /api routes reachable', async () => {
+  test('vercel.json configures SPA rewrite to /index.html so page refresh never returns 404', async () => {
     const fs = await import('fs');
     const raw = fs.readFileSync('vercel.json', 'utf8');
     const parsed = JSON.parse(raw);
     expect(Array.isArray(parsed.rewrites)).toBe(true);
-    expect(parsed.rewrites[0]).toEqual({ source: '/((?!api/).*)', destination: '/index.html' });
+    expect(parsed.rewrites[0]).toEqual({ source: '/(.*)', destination: '/index.html' });
   });
 
   test('mapUserToRow and mapRowToUser round-trip credentials without leaking _auth into permissions', async () => {
@@ -1300,52 +1300,49 @@ describe('17. Vercel SPA Routing & User Database Sync', () => {
   });
 });
 
-describe('18. MongoDB Cloud Persistence & Full-Sync Architecture', () => {
-  test('mongoService exports full collection sync APIs cleanly', async () => {
-    const mongo = await import('@/services/mongoService');
-    expect(typeof mongo.checkMongoHealth).toBe('function');
-    expect(typeof mongo.pullAllFromMongo).toBe('function');
-    expect(typeof mongo.pushAllToMongo).toBe('function');
-    expect(typeof mongo.pushUserToMongo).toBe('function');
-    expect(typeof mongo.pushLeadToMongo).toBe('function');
-    expect(typeof mongo.pushFollowUpToMongo).toBe('function');
-    expect(typeof mongo.pushProjectToMongo).toBe('function');
-    expect(typeof mongo.pushQuotationToMongo).toBe('function');
-    expect(typeof mongo.pushAuditLogToMongo).toBe('function');
-    expect(typeof mongo.pushLoginEventToMongo).toBe('function');
+describe('18. Unified Supabase Real-Time Sync, Tombstones, Login Telemetry & Shared Visibility', () => {
+  test('all default studio users share unified pipeline visibility (canViewAllLeads: true) while keeping sales restrictions', async () => {
+    const { SEED_USERS } = await import('@/data/seed');
+    expect(SEED_USERS.length).toBeGreaterThanOrEqual(7);
+    for (const u of SEED_USERS) {
+      expect(u.permissions?.canViewAllLeads).toBe(true);
+      if (u.role === 'sales_executive') {
+        expect(u.permissions?.canDeleteLeads).toBe(false);
+        expect(u.permissions?.canExportData).toBe(false);
+        expect(u.permissions?.canManageTeam).toBe(false);
+      }
+    }
   });
 
-  test('api/mongo handler rejects disallowed collection names', async () => {
-    const { default: handler } = await import('../../api/mongo');
-    let status = 0;
-    let bodyText = '';
-    const mockReq: any = {
-      method: 'POST',
-      url: '/api/mongo',
-      headers: {},
-      body: { action: 'list', collection: 'invalid_system_collection' },
-    };
-    const mockRes: any = {
-      setHeader: () => {},
-      end: (chunk: string) => {
-        bodyText = chunk;
-      },
-    };
-    Object.defineProperty(mockRes, 'statusCode', {
-      get: () => status,
-      set: (v) => {
-        status = v;
-      },
-    });
+  test('supabaseService exports audit logs, login telemetry, deletion tombstones, and full realtime sync', async () => {
+    const sb = await import('@/services/supabaseService');
+    expect(typeof sb.pushAuditLogToSupabase).toBe('function');
+    expect(typeof sb.fetchAuditLogsFromSupabase).toBe('function');
+    expect(typeof sb.pushLoginEventToSupabase).toBe('function');
+    expect(typeof sb.fetchLoginEventsFromSupabase).toBe('function');
+    expect(typeof sb.recordDeletionTombstones).toBe('function');
+    expect(typeof sb.fetchDeletionTombstones).toBe('function');
+    expect(typeof sb.subscribeToSupabaseRealtime).toBe('function');
+    expect(sb.isSystemUserId('sys-audit-logs')).toBe(true);
+    expect(sb.isSystemUserId('user-1')).toBe(false);
 
-    await handler(mockReq, mockRes);
-    const parsed = JSON.parse(bodyText);
-    if (parsed.missingEnv) {
-      expect(status).toBe(200);
-    } else {
-      expect(status).toBe(400);
-      expect(parsed.ok).toBe(false);
-    }
+    // Verify dailyWorkLogs round-trip inside mapRowToProject cleanly without polluting siteUpdates
+    const mappedProj = sb.mapRowToProject({
+      id: 'proj-rt-1',
+      lead_id: 'lead-1',
+      lead_code: 'EUS-2401',
+      client_name: 'Realtime Client',
+      contract_value: 2500000,
+      status: 'execution',
+      progress_percent: 40,
+      site_updates: [
+        { id: 'su-1', date: '2026-12-01', phase: 'Site', note: 'Wiring done', engineerName: 'Rahul' },
+        { id: '__daily_work_logs__', items: [{ id: 'dwl-1', date: '2026-12-01', engineerName: 'Rahul', workDescription: 'Modular carcass installed', progressPercent: 40 }] },
+      ],
+    });
+    expect(mappedProj.siteUpdates.length).toBe(1);
+    expect(mappedProj.dailyWorkLogs?.length).toBe(1);
+    expect(mappedProj.dailyWorkLogs?.[0].workDescription).toBe('Modular carcass installed');
   });
 });
 

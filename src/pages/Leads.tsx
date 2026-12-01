@@ -339,6 +339,7 @@ export function Leads() {
   const {
     isOwner,
     isManager,
+    canViewAllLeads,
     canDeleteLead,
     canExportData,
     canImportData,
@@ -371,7 +372,7 @@ export function Leads() {
     const q = (deferredSearch || '').toLowerCase().trim();
 
     return leads.filter((lead) => {
-      if (!isOwner && !isManager && lead.assignedTo !== currentUser.id) {
+      if (!canViewAllLeads && lead.assignedTo !== currentUser.id) {
         return false;
       }
 
@@ -411,7 +412,7 @@ export function Leads() {
 
       return true;
     });
-  }, [leads, deferredSearch, filters, activeSavedView, isOwner, isManager, currentUser.id]);
+  }, [leads, deferredSearch, filters, activeSavedView, canViewAllLeads, currentUser.id]);
 
   const totalFilteredValue = useMemo(
     () => filteredLeads.reduce((sum, l) => sum + (l.budget || 0), 0),

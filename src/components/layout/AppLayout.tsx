@@ -14,7 +14,7 @@ import { useUiStore } from '@/store/useUiStore';
 import { Toaster } from 'sonner';
 import { useIdleTimeout } from '@/hooks/useIdleTimeout';
 import { useSingleSession } from '@/hooks/useSingleSession';
-import { hydrateStoresFromDatabase } from '@/services/dataSyncService';
+import { hydrateStoresFromDatabase, startRealtimeCloudSync } from '@/services/dataSyncService';
 
 export function AppLayout() {
   // Automatically logs out user to /login if inactive
@@ -23,9 +23,10 @@ export function AppLayout() {
   // Enforces single-device login per user account (auto-terminates older sessions on concurrent login)
   useSingleSession();
 
-  // Ensure persistent IndexedDB database is initialized and stores continuously auto-sync with MongoDB, Supabase & Google Sheets
+  // Initialize IndexedDB + Supabase bidirectional hydration, WebSocket Realtime sync, and periodic refresh
   useEffect(() => {
     hydrateStoresFromDatabase().catch(() => {});
+    const stopRealtime = startRealtimeCloudSync();
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
@@ -37,12 +38,13 @@ export function AppLayout() {
       if (document.visibilityState === 'visible') {
         hydrateStoresFromDatabase().catch(() => {});
       }
-    }, 30000);
+    }, 15000);
 
     window.addEventListener('focus', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
+      stopRealtime();
       window.clearInterval(interval);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);

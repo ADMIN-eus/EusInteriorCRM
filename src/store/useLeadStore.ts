@@ -14,14 +14,8 @@ import {
   pushLeadToSupabaseDetailed,
   deleteLeadFromSupabase,
   pushActivityToSupabase,
+  recordDeletionTombstones,
 } from '@/services/supabaseService';
-import {
-  pushLeadToMongo,
-  deleteLeadFromMongo,
-  deleteLeadsFromMongo,
-  clearLeadsInMongo,
-  pushActivityToMongo,
-} from '@/services/mongoService';
 import { toast } from 'sonner';
 import {
   saveLeadToDb,
@@ -178,12 +172,8 @@ export const useLeadStore = create<LeadState>()(
           summary: newLead.requirementsNotes,
         }).catch(() => {});
 
-        // Save immediately to persistent IndexedDB database & MongoDB Cloud
+        // Save immediately to persistent IndexedDB database
         saveLeadToDb(newLead).catch(() => {});
-        pushLeadToMongo(newLead).catch(() => {});
-        get().activities
-          .filter((a) => a.leadId === newLead.id)
-          .forEach((act) => pushActivityToMongo(act).catch(() => {}));
 
         // Audit Trail: Record lead creation for Admin
         auditLog({
@@ -280,7 +270,6 @@ export const useLeadStore = create<LeadState>()(
           }).catch(() => {});
 
           pushLeadToSupabase(targetLead).catch(() => {});
-          pushLeadToMongo(targetLead).catch(() => {});
         }
       },
 
@@ -302,10 +291,11 @@ export const useLeadStore = create<LeadState>()(
 
         set((state) => ({
           leads: state.leads.filter((l) => l.id !== id),
+          activities: state.activities.filter((a) => a.leadId !== id),
         }));
         deleteLeadFromDb(id).catch(() => {});
         deleteLeadFromSupabase(id).catch(() => {});
-        deleteLeadFromMongo(id).catch(() => {});
+        recordDeletionTombstones('leads', [id]).catch(() => {});
       },
 
       deleteLeads: (ids: string[]) => {
@@ -323,14 +313,16 @@ export const useLeadStore = create<LeadState>()(
 
         set((state) => ({
           leads: state.leads.filter((l) => !idSet.has(l.id)),
+          activities: state.activities.filter((a) => !idSet.has(a.leadId)),
         }));
         deleteLeadsFromDb(ids).catch(() => {});
         ids.forEach((id) => deleteLeadFromSupabase(id).catch(() => {}));
-        deleteLeadsFromMongo(ids).catch(() => {});
+        recordDeletionTombstones('leads', ids).catch(() => {});
       },
 
       clearAllLeads: () => {
         const currentLeads = get().leads;
+        const deletedIds = currentLeads.map((l) => l.id);
         auditLog({
           action: 'delete',
           category: 'system',
@@ -349,7 +341,7 @@ export const useLeadStore = create<LeadState>()(
         clearAllLeadsFromDb().catch(() => {});
         clearAllActivitiesFromDb().catch(() => {});
         currentLeads.forEach((l) => deleteLeadFromSupabase(l.id).catch(() => {}));
-        clearLeadsInMongo().catch(() => {});
+        recordDeletionTombstones('leads', deletedIds).catch(() => {});
       },
 
       changeLeadStage: (id, newStage, actor, stageData) => {
@@ -437,7 +429,6 @@ export const useLeadStore = create<LeadState>()(
         if (updatedLead) {
           saveLeadToDb(updatedLead).catch(() => {});
           pushLeadToSupabase(updatedLead).catch(() => {});
-          pushLeadToMongo(updatedLead).catch(() => {});
         }
       },
 
@@ -460,7 +451,6 @@ export const useLeadStore = create<LeadState>()(
 
         saveActivityToDb(newActivity).catch(() => {});
         if (!options?.skipCloudSync) {
-          pushActivityToMongo(newActivity).catch(() => {});
           const parentLead = get().leads.find((l) => l.id === leadId);
           pushActivityToSupabase(newActivity).then((ok) => {
             if (!ok && parentLead) {

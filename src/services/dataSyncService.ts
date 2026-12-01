@@ -2,8 +2,10 @@ import {
   openDatabase,
   getAllLeadsFromDb,
   saveLeadsToDb,
+  deleteLeadFromDb,
   getAllFollowUpsFromDb,
   saveFollowUpsToDb,
+  deleteFollowUpFromDb,
   getAllProjectsFromDb,
   saveProjectsToDb,
   getAllActivitiesFromDb,
@@ -14,6 +16,7 @@ import {
   saveAuditLogsToDb,
   getAllUsersFromDb,
   saveUsersToDb,
+  deleteUserFromDb,
   importFullDatabaseDump,
   exportFullDatabaseDump,
   DatabaseDump,
@@ -40,14 +43,18 @@ import {
   pushAllUsersToSupabase,
   fetchGoogleSheetWebhookFromSupabase,
   saveGoogleSheetWebhookToSupabase,
+  fetchAuditLogsFromSupabase,
+  pushAuditLogsToSupabase,
+  fetchDeletionTombstones,
+  subscribeToSupabaseRealtime,
+  mapRowToLead,
+  mapRowToFollowUp,
+  mapRowToActivity,
+  mapRowToQuotation,
+  mapRowToProject,
+  mapRowToUser,
+  isSystemUserId,
 } from '@/services/supabaseService';
-import {
-  pullAllFromMongo,
-  pushAllToMongo,
-  fetchUsersFromMongo,
-  pushAllUsersToMongo,
-  saveWebhookUrlToMongo,
-} from '@/services/mongoService';
 import {
   fetchGoogleSheetLive,
   pushUpdateToGoogleSheet,
@@ -56,8 +63,43 @@ import {
 } from '@/services/googleSheetService';
 import { Lead, FollowUp, Project, Activity, Quotation, AuditLog, User } from '@/types';
 
+const KNOWN_CLOUD_IDS_KEY = 'eus_known_cloud_ids_v1';
+
+interface KnownCloudIds {
+  leads: string[];
+  follow_ups: string[];
+  users: string[];
+}
+
+function loadKnownCloudIds(): KnownCloudIds {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = localStorage.getItem(KNOWN_CLOUD_IDS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          leads: Array.isArray(parsed?.leads) ? parsed.leads : [],
+          follow_ups: Array.isArray(parsed?.follow_ups) ? parsed.follow_ups : [],
+          users: Array.isArray(parsed?.users) ? parsed.users : [],
+        };
+      }
+    }
+  } catch {}
+  return { leads: [], follow_ups: [], users: [] };
+}
+
+function saveKnownCloudIds(ids: KnownCloudIds): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      localStorage.setItem(KNOWN_CLOUD_IDS_KEY, JSON.stringify(ids));
+    }
+  } catch {}
+}
+
+let isHydrating = false;
+
 /**
- * Bidirectional sync for studio Users across IndexedDB, Zustand AuthStore, MongoDB, and Supabase DB.
+ * Bidirectional sync for studio Users across IndexedDB, Zustand AuthStore, and Supabase Cloud DB.
  * Safe to call on /login before authentication so team accounts created on other devices can sign in.
  */
 export async function syncUsersWithDatabase(): Promise<void> {
@@ -73,36 +115,38 @@ export async function syncUsersWithDatabase(): Promise<void> {
 
     let allUsers = Array.from(mergedMap.values());
 
-    // 2. Sync with MongoDB Atlas /api/mongo
-    try {
-      const mongoUsers = await fetchUsersFromMongo();
-      const mongoIds = new Set(mongoUsers.map((u) => u.id));
-      const missingInMongo = allUsers.filter((u) => !mongoIds.has(u.id));
-      if (missingInMongo.length > 0) {
-        await pushAllUsersToMongo(missingInMongo).catch(() => false);
-      }
-      mongoUsers.forEach((mu) => {
-        const existing = mergedMap.get(mu.id);
-        mergedMap.set(mu.id, existing ? { ...existing, ...mu } : mu);
-      });
-      allUsers = Array.from(mergedMap.values());
-    } catch {}
-
-    // 3. Sync with Supabase Cloud public.users if configured
+    // 2. Sync with Supabase Cloud public.users if configured
     if (getSupabaseConfig().isConfigured) {
       try {
-        const remoteUsers = await fetchUsersFromSupabase();
-        const remoteIds = new Set(remoteUsers.map((u) => u.id));
-        const localOnlyUsers = allUsers.filter((u) => !remoteIds.has(u.id));
+        const [remoteUsers, tombstones] = await Promise.all([
+          fetchUsersFromSupabase(),
+          fetchDeletionTombstones(),
+        ]);
 
+        const deletedUserIds = new Set(Object.keys(tombstones.users || {}));
+        const remoteIds = new Set(remoteUsers.map((u) => u.id));
+        const known = loadKnownCloudIds();
+        const knownUserIds = new Set(known.users);
+
+        // Remove any deleted users locally
+        allUsers = allUsers.filter((u) => {
+          if (deletedUserIds.has(u.id)) return false;
+          if (knownUserIds.has(u.id) && !remoteIds.has(u.id)) return false;
+          return true;
+        });
+
+        const freshMap = new Map<string, User>();
+        allUsers.forEach((u) => freshMap.set(u.id, u));
+
+        const localOnlyUsers = allUsers.filter((u) => !remoteIds.has(u.id) && !deletedUserIds.has(u.id));
         if (localOnlyUsers.length > 0) {
           await pushAllUsersToSupabase(localOnlyUsers).catch(() => {});
         }
 
         remoteUsers.forEach((ru) => {
-          const existing = mergedMap.get(ru.id);
+          const existing = freshMap.get(ru.id);
           if (existing) {
-            mergedMap.set(ru.id, {
+            freshMap.set(ru.id, {
               ...existing,
               ...ru,
               username: ru.username || existing.username,
@@ -110,11 +154,15 @@ export async function syncUsersWithDatabase(): Promise<void> {
               permissions: ru.permissions || existing.permissions,
             });
           } else {
-            mergedMap.set(ru.id, ru);
+            freshMap.set(ru.id, ru);
           }
         });
 
-        allUsers = Array.from(mergedMap.values());
+        allUsers = Array.from(freshMap.values());
+        saveKnownCloudIds({
+          ...known,
+          users: allUsers.map((u) => u.id),
+        });
       } catch (err) {
         console.warn('Supabase users sync warning:', err);
       }
@@ -134,114 +182,131 @@ export async function syncUsersWithDatabase(): Promise<void> {
 }
 
 /**
- * Automatically hydrates all Zustand stores from persistent IndexedDB, Supabase cloud,
- * and live Google Sheet. Guarantees that all leads, site visits, follow-ups, and
- * 60-day project tracking data are preserved across browser refreshes, sessions, and device updates.
+ * Automatically hydrates and synchronizes all Zustand stores from IndexedDB, Supabase Cloud,
+ * and live Google Sheet. Handles multi-device additions, edits, AND deletions cleanly without
+ * resurrecting deleted items.
  */
 export async function hydrateStoresFromDatabase(): Promise<void> {
+  if (isHydrating) return;
+  isHydrating = true;
+
   try {
     // Sync team users across IndexedDB + Supabase first
     await syncUsersWithDatabase();
 
     const db = await openDatabase();
-    if (!db) return;
 
-    // 1. Hydrate Leads
-    const dbLeads = await getAllLeadsFromDb();
-    if (dbLeads && dbLeads.length > 0) {
-      const currentLeads = useLeadStore.getState().leads;
-      const mergedMap = new Map<string, Lead>();
-      currentLeads.forEach((l) => mergedMap.set(l.id, l));
-      dbLeads.forEach((l) => mergedMap.set(l.id, l));
-      useLeadStore.setState({ leads: Array.from(mergedMap.values()) });
-    } else {
-      const currentLeads = useLeadStore.getState().leads;
-      if (currentLeads.length > 0) {
-        await saveLeadsToDb(currentLeads);
+    // 1. Hydrate Leads from IndexedDB
+    if (db) {
+      const dbLeads = await getAllLeadsFromDb();
+      if (dbLeads && dbLeads.length > 0) {
+        const currentLeads = useLeadStore.getState().leads;
+        const mergedMap = new Map<string, Lead>();
+        currentLeads.forEach((l) => mergedMap.set(l.id, l));
+        dbLeads.forEach((l) => {
+          const ex = mergedMap.get(l.id);
+          if (!ex || new Date(l.updatedAt || 0).getTime() >= new Date(ex.updatedAt || 0).getTime()) {
+            mergedMap.set(l.id, l);
+          }
+        });
+        useLeadStore.setState({ leads: Array.from(mergedMap.values()) });
+      } else {
+        const currentLeads = useLeadStore.getState().leads;
+        if (currentLeads.length > 0) await saveLeadsToDb(currentLeads);
+      }
+
+      // 2. Hydrate Follow-ups
+      const dbFollowUps = await getAllFollowUpsFromDb();
+      if (dbFollowUps && dbFollowUps.length > 0) {
+        const currentFu = useFollowUpStore.getState().followUps;
+        const mergedMap = new Map<string, FollowUp>();
+        currentFu.forEach((f) => mergedMap.set(f.id, f));
+        dbFollowUps.forEach((f) => mergedMap.set(f.id, f));
+        useFollowUpStore.setState({ followUps: Array.from(mergedMap.values()) });
+      } else {
+        const currentFu = useFollowUpStore.getState().followUps;
+        if (currentFu.length > 0) await saveFollowUpsToDb(currentFu);
+      }
+
+      // 3. Hydrate Projects (60-day execution & daily work logs)
+      const dbProjects = await getAllProjectsFromDb();
+      if (dbProjects && dbProjects.length > 0) {
+        const currentProj = useProjectStore.getState().projects;
+        const mergedMap = new Map<string, Project>();
+        currentProj.forEach((p) => mergedMap.set(p.id, p));
+        dbProjects.forEach((p) => mergedMap.set(p.id, p));
+        useProjectStore.setState({ projects: Array.from(mergedMap.values()) });
+      } else {
+        const currentProj = useProjectStore.getState().projects;
+        if (currentProj.length > 0) await saveProjectsToDb(currentProj);
+      }
+
+      // 4. Hydrate Activities
+      const dbActivities = await getAllActivitiesFromDb();
+      if (dbActivities && dbActivities.length > 0) {
+        const currentActs = useLeadStore.getState().activities;
+        const mergedMap = new Map<string, Activity>();
+        currentActs.forEach((a) => mergedMap.set(a.id, a));
+        dbActivities.forEach((a) => mergedMap.set(a.id, a));
+        useLeadStore.setState({ activities: Array.from(mergedMap.values()) });
+      } else {
+        const currentActs = useLeadStore.getState().activities;
+        if (currentActs.length > 0) await saveActivitiesToDb(currentActs);
+      }
+
+      // 5. Hydrate Quotations
+      const dbQuotes = await getAllQuotationsFromDb();
+      if (dbQuotes && dbQuotes.length > 0) {
+        const currentQuotes = useQuotationStore.getState().quotations;
+        const mergedMap = new Map<string, Quotation>();
+        currentQuotes.forEach((q) => mergedMap.set(q.id, q));
+        dbQuotes.forEach((q) => mergedMap.set(q.id, q));
+        useQuotationStore.setState({ quotations: Array.from(mergedMap.values()) });
+      } else {
+        const currentQuotes = useQuotationStore.getState().quotations;
+        if (currentQuotes.length > 0) await saveQuotationsToDb(currentQuotes);
+      }
+
+      // 6. Hydrate Audit Logs
+      const dbLogs = await getAllAuditLogsFromDb();
+      if (dbLogs && dbLogs.length > 0) {
+        const currentLogs = useAuditStore.getState().logs;
+        const mergedMap = new Map<string, AuditLog>();
+        currentLogs.forEach((l) => mergedMap.set(l.id, l));
+        dbLogs.forEach((l) => mergedMap.set(l.id, l));
+        useAuditStore.setState({ logs: Array.from(mergedMap.values()) });
+      } else {
+        const currentLogs = useAuditStore.getState().logs;
+        if (currentLogs.length > 0) await saveAuditLogsToDb(currentLogs);
       }
     }
 
-    // 2. Hydrate Follow-ups
-    const dbFollowUps = await getAllFollowUpsFromDb();
-    if (dbFollowUps && dbFollowUps.length > 0) {
-      const currentFu = useFollowUpStore.getState().followUps;
-      const mergedMap = new Map<string, FollowUp>();
-      currentFu.forEach((f) => mergedMap.set(f.id, f));
-      dbFollowUps.forEach((f) => mergedMap.set(f.id, f));
-      useFollowUpStore.setState({ followUps: Array.from(mergedMap.values()) });
-    } else {
-      const currentFu = useFollowUpStore.getState().followUps;
-      if (currentFu.length > 0) {
-        await saveFollowUpsToDb(currentFu);
-      }
-    }
-
-    // 3. Hydrate Projects (60-day turnkey projects & ongoing daily work logs)
-    const dbProjects = await getAllProjectsFromDb();
-    if (dbProjects && dbProjects.length > 0) {
-      const currentProj = useProjectStore.getState().projects;
-      const mergedMap = new Map<string, Project>();
-      currentProj.forEach((p) => mergedMap.set(p.id, p));
-      dbProjects.forEach((p) => mergedMap.set(p.id, p));
-      useProjectStore.setState({ projects: Array.from(mergedMap.values()) });
-    } else {
-      const currentProj = useProjectStore.getState().projects;
-      if (currentProj.length > 0) {
-        await saveProjectsToDb(currentProj);
-      }
-    }
-
-    // 4. Hydrate Activities
-    const dbActivities = await getAllActivitiesFromDb();
-    if (dbActivities && dbActivities.length > 0) {
-      const currentActs = useLeadStore.getState().activities;
-      const mergedMap = new Map<string, Activity>();
-      currentActs.forEach((a) => mergedMap.set(a.id, a));
-      dbActivities.forEach((a) => mergedMap.set(a.id, a));
-      useLeadStore.setState({ activities: Array.from(mergedMap.values()) });
-    } else {
-      const currentActs = useLeadStore.getState().activities;
-      if (currentActs.length > 0) {
-        await saveActivitiesToDb(currentActs);
-      }
-    }
-
-    // 5. Hydrate Quotations
-    const dbQuotes = await getAllQuotationsFromDb();
-    if (dbQuotes && dbQuotes.length > 0) {
-      const currentQuotes = useQuotationStore.getState().quotations;
-      const mergedMap = new Map<string, Quotation>();
-      currentQuotes.forEach((q) => mergedMap.set(q.id, q));
-      dbQuotes.forEach((q) => mergedMap.set(q.id, q));
-      useQuotationStore.setState({ quotations: Array.from(mergedMap.values()) });
-    } else {
-      const currentQuotes = useQuotationStore.getState().quotations;
-      if (currentQuotes.length > 0) {
-        await saveQuotationsToDb(currentQuotes);
-      }
-    }
-
-    // 6. Hydrate Audit Logs
-    const dbLogs = await getAllAuditLogsFromDb();
-    if (dbLogs && dbLogs.length > 0) {
-      const currentLogs = useAuditStore.getState().logs;
-      const mergedMap = new Map<string, AuditLog>();
-      currentLogs.forEach((l) => mergedMap.set(l.id, l));
-      dbLogs.forEach((l) => mergedMap.set(l.id, l));
-      useAuditStore.setState({ logs: Array.from(mergedMap.values()) });
-    } else {
-      const currentLogs = useAuditStore.getState().logs;
-      if (currentLogs.length > 0) {
-        await saveAuditLogsToDb(currentLogs);
-      }
-    }
-
-    // 7. Full Bidirectional Supabase Sync (Leads, Activities, Follow-ups, Quotations, Projects & Webhook URL)
+    // 7. Full Bidirectional Supabase Cloud Sync (Tombstone-aware across all logins & devices)
     if (getSupabaseConfig().isConfigured) {
       try {
-        // 7a. Sync Google Sheet Webhook URL across devices via Supabase
-        const localWebhook = getGoogleSheetWebhookUrl();
-        const remoteWebhook = await fetchGoogleSheetWebhookFromSupabase();
+        const [
+          tombstones,
+          localWebhook,
+          remoteWebhook,
+          remoteLeads,
+          remoteActivities,
+          remoteFollowUps,
+          remoteQuotes,
+          remoteProjects,
+          remoteAuditLogs,
+        ] = await Promise.all([
+          fetchDeletionTombstones(),
+          Promise.resolve(getGoogleSheetWebhookUrl()),
+          fetchGoogleSheetWebhookFromSupabase(),
+          fetchLeadsFromSupabase(),
+          fetchActivitiesFromSupabase(),
+          fetchFollowUpsFromSupabase(),
+          fetchQuotationsFromSupabase(),
+          fetchProjectsFromSupabase(),
+          fetchAuditLogsFromSupabase(),
+        ]);
+
+        // 7a. Sync Google Sheet Webhook URL across devices
         if (!localWebhook && remoteWebhook && typeof window !== 'undefined') {
           try {
             localStorage.setItem(WEBHOOK_STORAGE_KEY, remoteWebhook);
@@ -250,13 +315,35 @@ export async function hydrateStoresFromDatabase(): Promise<void> {
           await saveGoogleSheetWebhookToSupabase(localWebhook).catch(() => {});
         }
 
-        // 7b. Bidirectional Leads Sync
-        const remoteLeads = await fetchLeadsFromSupabase();
+        const known = loadKnownCloudIds();
+        const knownLeadIds = new Set(known.leads);
+        const knownFuIds = new Set(known.follow_ups);
+
+        const deletedLeadIds = tombstones.leads || {};
+        const deletedFuIds = tombstones.follow_ups || {};
+
+        // 7b. Leads (respect tombstones + cloud deletions!)
         const remoteLeadIds = new Set(remoteLeads.map((l) => l.id));
         const currentLeads = useLeadStore.getState().leads;
-        const localOnlyLeads = currentLeads.filter((l) => !remoteLeadIds.has(l.id));
 
-        // Upload any local-only leads to Supabase FIRST so child tables never hit FK errors
+        const survivingLocalLeads = currentLeads.filter((l) => {
+          const delTime = deletedLeadIds[l.id];
+          if (delTime) {
+            const localUpd = new Date(l.updatedAt || 0).getTime();
+            if (localUpd <= new Date(delTime).getTime()) {
+              deleteLeadFromDb(l.id).catch(() => {});
+              return false;
+            }
+          }
+          // If it was previously synced from cloud and is now gone from cloud, respect remote deletion
+          if (knownLeadIds.has(l.id) && !remoteLeadIds.has(l.id)) {
+            deleteLeadFromDb(l.id).catch(() => {});
+            return false;
+          }
+          return true;
+        });
+
+        const localOnlyLeads = survivingLocalLeads.filter((l) => !remoteLeadIds.has(l.id));
         for (const localLead of localOnlyLeads) {
           const res = await pushLeadToSupabaseDetailed(localLead).catch(() => ({ success: false }));
           if (res.success && 'resolvedLeadCode' in res && res.resolvedLeadCode) {
@@ -264,59 +351,84 @@ export async function hydrateStoresFromDatabase(): Promise<void> {
           }
         }
 
-        // Merge remote + local leads cleanly
         const mergedLeadMap = new Map<string, Lead>();
-        currentLeads.forEach((l) => mergedLeadMap.set(l.id, l));
+        survivingLocalLeads.forEach((l) => mergedLeadMap.set(l.id, l));
         remoteLeads.forEach((rl) => {
           const existing = mergedLeadMap.get(rl.id);
           if (!existing || new Date(rl.updatedAt || 0).getTime() >= new Date(existing.updatedAt || 0).getTime()) {
             mergedLeadMap.set(rl.id, rl);
           }
         });
-        const allLeads = Array.from(mergedLeadMap.values());
+        const allLeads = Array.from(mergedLeadMap.values()).sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
         useLeadStore.setState({ leads: allLeads });
         await saveLeadsToDb(allLeads);
 
         const validLeadIds = new Set(allLeads.map((l) => l.id));
 
-        // 7c. Bidirectional Activities Sync
-        const remoteActivities = await fetchActivitiesFromSupabase();
+        // 7c. Activities
         const remoteActIds = new Set(remoteActivities.map((a) => a.id));
-        const currentActivities = useLeadStore.getState().activities;
+        const currentActivities = useLeadStore
+          .getState()
+          .activities.filter((a) => validLeadIds.has(a.leadId));
         for (const act of currentActivities) {
-          if (!remoteActIds.has(act.id) && validLeadIds.has(act.leadId)) {
+          if (!remoteActIds.has(act.id)) {
             await pushActivityToSupabase(act).catch(() => {});
           }
         }
         const mergedActMap = new Map<string, Activity>();
         currentActivities.forEach((a) => mergedActMap.set(a.id, a));
-        remoteActivities.forEach((a) => mergedActMap.set(a.id, a));
-        const allActivities = Array.from(mergedActMap.values());
+        remoteActivities.forEach((a) => {
+          if (validLeadIds.has(a.leadId)) mergedActMap.set(a.id, a);
+        });
+        const allActivities = Array.from(mergedActMap.values()).sort(
+          (a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime()
+        );
         useLeadStore.setState({ activities: allActivities });
         await saveActivitiesToDb(allActivities);
 
-        // 7d. Bidirectional Follow-Ups Sync
-        const remoteFollowUps = await fetchFollowUpsFromSupabase();
+        // 7d. Follow-ups (respect tombstones + deleted parent leads)
         const remoteFuIds = new Set(remoteFollowUps.map((f) => f.id));
-        const currentFollowUps = useFollowUpStore.getState().followUps;
+        const currentFollowUps = useFollowUpStore.getState().followUps.filter((f) => {
+          if (!validLeadIds.has(f.leadId)) {
+            deleteFollowUpFromDb(f.id).catch(() => {});
+            return false;
+          }
+          if (deletedFuIds[f.id]) {
+            deleteFollowUpFromDb(f.id).catch(() => {});
+            return false;
+          }
+          if (knownFuIds.has(f.id) && !remoteFuIds.has(f.id)) {
+            deleteFollowUpFromDb(f.id).catch(() => {});
+            return false;
+          }
+          return true;
+        });
+
         for (const fu of currentFollowUps) {
-          if (!remoteFuIds.has(fu.id) && validLeadIds.has(fu.leadId)) {
+          if (!remoteFuIds.has(fu.id)) {
             await pushFollowUpToSupabase(fu).catch(() => {});
           }
         }
         const mergedFuMap = new Map<string, FollowUp>();
         currentFollowUps.forEach((f) => mergedFuMap.set(f.id, f));
-        remoteFollowUps.forEach((f) => mergedFuMap.set(f.id, f));
+        remoteFollowUps.forEach((f) => {
+          if (!deletedFuIds[f.id] && validLeadIds.has(f.leadId)) {
+            mergedFuMap.set(f.id, f);
+          }
+        });
         const allFollowUps = Array.from(mergedFuMap.values());
         useFollowUpStore.setState({ followUps: allFollowUps });
         await saveFollowUpsToDb(allFollowUps);
 
-        // 7e. Bidirectional Quotations Sync
-        const remoteQuotes = await fetchQuotationsFromSupabase();
+        // 7e. Quotations
         const remoteQuoteIds = new Set(remoteQuotes.map((q) => q.id));
-        const currentQuotes = useQuotationStore.getState().quotations;
+        const currentQuotes = useQuotationStore
+          .getState()
+          .quotations.filter((q) => validLeadIds.has(q.leadId));
         for (const q of currentQuotes) {
-          if (!remoteQuoteIds.has(q.id) && validLeadIds.has(q.leadId)) {
+          if (!remoteQuoteIds.has(q.id)) {
             await pushQuotationToSupabase(q).catch(() => {});
           }
         }
@@ -327,12 +439,13 @@ export async function hydrateStoresFromDatabase(): Promise<void> {
         useQuotationStore.setState({ quotations: allQuotes });
         await saveQuotationsToDb(allQuotes);
 
-        // 7f. Bidirectional Projects Sync
-        const remoteProjects = await fetchProjectsFromSupabase();
+        // 7f. Projects (60-day execution + daily work logs)
         const remoteProjIds = new Set(remoteProjects.map((p) => p.id));
-        const currentProjects = useProjectStore.getState().projects;
+        const currentProjects = useProjectStore
+          .getState()
+          .projects.filter((p) => validLeadIds.has(p.leadId));
         for (const p of currentProjects) {
-          if (!remoteProjIds.has(p.id) && validLeadIds.has(p.leadId)) {
+          if (!remoteProjIds.has(p.id)) {
             await pushProjectToSupabase(p).catch(() => {});
           }
         }
@@ -342,123 +455,33 @@ export async function hydrateStoresFromDatabase(): Promise<void> {
         const allProjects = Array.from(mergedProjMap.values());
         useProjectStore.setState({ projects: allProjects });
         await saveProjectsToDb(allProjects);
+
+        // 7g. Audit Logs (Backend persistence for Admin Logs)
+        const localLogs = useAuditStore.getState().logs;
+        const mergedLogMap = new Map<string, AuditLog>();
+        localLogs.forEach((l) => mergedLogMap.set(l.id, l));
+        remoteAuditLogs.forEach((l) => mergedLogMap.set(l.id, l));
+        const allLogs = Array.from(mergedLogMap.values())
+          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+          .slice(0, 500);
+        useAuditStore.setState({ logs: allLogs });
+        await saveAuditLogsToDb(allLogs);
+        if (allLogs.length > remoteAuditLogs.length) {
+          await pushAuditLogsToSupabase(allLogs).catch(() => {});
+        }
+
+        // Persist known cloud IDs so future deletes propagate cleanly across all devices
+        saveKnownCloudIds({
+          leads: allLeads.map((l) => l.id),
+          follow_ups: allFollowUps.map((f) => f.id),
+          users: useAuthStore.getState().users.map((u) => u.id),
+        });
       } catch (sbErr) {
         console.warn('Supabase auto-sync bypassed:', sbErr);
       }
     }
 
-    // 7.5 Full Bidirectional MongoDB Sync (Primary Cloud Store: Users, Leads, Activities, Follow-ups, Quotations, Execution Projects, Audit Logs)
-    try {
-      const mongoData = await pullAllFromMongo();
-      if (mongoData) {
-        // Sync Google Sheet Webhook URL from MongoDB app_settings if missing locally
-        const localWebhook = getGoogleSheetWebhookUrl();
-        const remoteWebhookDoc = (mongoData.app_settings || []).find((s) => s.id === 'google_sheet_webhook');
-        const remoteWebhook = remoteWebhookDoc?.googleSheetWebhookUrl || '';
-        if (!localWebhook && remoteWebhook && typeof window !== 'undefined') {
-          try {
-            localStorage.setItem(WEBHOOK_STORAGE_KEY, remoteWebhook);
-          } catch {}
-        } else if (localWebhook && !remoteWebhook) {
-          await saveWebhookUrlToMongo(localWebhook).catch(() => {});
-        }
-
-        // Merge Users
-        if (mongoData.users?.length) {
-          const mapU = new Map<string, User>();
-          useAuthStore.getState().users.forEach((u) => mapU.set(u.id, u));
-          mongoData.users.forEach((u) => {
-            const ex = mapU.get(u.id);
-            mapU.set(u.id, ex ? { ...ex, ...u } : u);
-          });
-          const mergedUsers = Array.from(mapU.values());
-          useAuthStore.setState({ users: mergedUsers });
-          await saveUsersToDb(mergedUsers);
-        }
-
-        // Merge Leads
-        if (mongoData.leads?.length) {
-          const mapL = new Map<string, Lead>();
-          useLeadStore.getState().leads.forEach((l) => mapL.set(l.id, l));
-          mongoData.leads.forEach((rl) => {
-            const ex = mapL.get(rl.id);
-            if (!ex || new Date(rl.updatedAt || 0).getTime() >= new Date(ex.updatedAt || 0).getTime()) {
-              mapL.set(rl.id, rl);
-            }
-          });
-          const mergedLeads = Array.from(mapL.values());
-          useLeadStore.setState({ leads: mergedLeads });
-          await saveLeadsToDb(mergedLeads);
-        }
-
-        // Merge Activities
-        if (mongoData.activities?.length) {
-          const mapA = new Map<string, Activity>();
-          useLeadStore.getState().activities.forEach((a) => mapA.set(a.id, a));
-          mongoData.activities.forEach((a) => mapA.set(a.id, a));
-          const mergedActs = Array.from(mapA.values());
-          useLeadStore.setState({ activities: mergedActs });
-          await saveActivitiesToDb(mergedActs);
-        }
-
-        // Merge Follow-ups
-        if (mongoData.follow_ups?.length) {
-          const mapF = new Map<string, FollowUp>();
-          useFollowUpStore.getState().followUps.forEach((f) => mapF.set(f.id, f));
-          mongoData.follow_ups.forEach((f) => mapF.set(f.id, f));
-          const mergedFu = Array.from(mapF.values());
-          useFollowUpStore.setState({ followUps: mergedFu });
-          await saveFollowUpsToDb(mergedFu);
-        }
-
-        // Merge Quotations
-        if (mongoData.quotations?.length) {
-          const mapQ = new Map<string, Quotation>();
-          useQuotationStore.getState().quotations.forEach((q) => mapQ.set(q.id, q));
-          mongoData.quotations.forEach((q) => mapQ.set(q.id, q));
-          const mergedQuotes = Array.from(mapQ.values());
-          useQuotationStore.setState({ quotations: mergedQuotes });
-          await saveQuotationsToDb(mergedQuotes);
-        }
-
-        // Merge Execution Projects
-        if (mongoData.projects?.length) {
-          const mapP = new Map<string, Project>();
-          useProjectStore.getState().projects.forEach((p) => mapP.set(p.id, p));
-          mongoData.projects.forEach((p) => mapP.set(p.id, p));
-          const mergedProjs = Array.from(mapP.values());
-          useProjectStore.setState({ projects: mergedProjs });
-          await saveProjectsToDb(mergedProjs);
-        }
-
-        // Merge Audit Logs
-        if (mongoData.audit_logs?.length) {
-          const mapLog = new Map<string, AuditLog>();
-          useAuditStore.getState().logs.forEach((l) => mapLog.set(l.id, l));
-          mongoData.audit_logs.forEach((l) => mapLog.set(l.id, l));
-          const mergedLogs = Array.from(mapLog.values())
-            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-            .slice(0, 1000);
-          useAuditStore.setState({ logs: mergedLogs });
-          await saveAuditLogsToDb(mergedLogs);
-        }
-
-        // Push any local-only items back up to MongoDB so both devices & MongoDB stay 100% synced
-        await pushAllToMongo({
-          users: useAuthStore.getState().users,
-          leads: useLeadStore.getState().leads,
-          activities: useLeadStore.getState().activities,
-          follow_ups: useFollowUpStore.getState().followUps,
-          quotations: useQuotationStore.getState().quotations,
-          projects: useProjectStore.getState().projects,
-          audit_logs: useAuditStore.getState().logs,
-        }).catch(() => {});
-      }
-    } catch (mongoErr) {
-      console.warn('MongoDB auto-sync bypassed:', mongoErr);
-    }
-
-    // 8. Live Google Sheet Auto-Sync (Loads shared leads from connected Google Sheet on any device)
+    // 8. Live Google Sheet Auto-Sync (Optional shared reads if public rows exist)
     try {
       const sheetData = await fetchGoogleSheetLive();
       if (sheetData && sheetData.success && sheetData.leads.length > 0) {
@@ -483,7 +506,196 @@ export async function hydrateStoresFromDatabase(): Promise<void> {
     } catch {}
   } catch (err) {
     console.warn('Database hydration warning:', err);
+  } finally {
+    isHydrating = false;
   }
+}
+
+/**
+ * Starts live WebSocket Supabase Realtime listener so any INSERT, UPDATE, or DELETE
+ * reflects immediately across ALL active logins and devices.
+ */
+export function startRealtimeCloudSync(): () => void {
+  if (!getSupabaseConfig().isConfigured) return () => {};
+
+  return subscribeToSupabaseRealtime({
+    onLeadChange: (payload) => {
+      if (payload.eventType === 'DELETE') {
+        const deletedId = payload.old?.id;
+        if (!deletedId) return;
+        useLeadStore.setState((state) => ({
+          leads: state.leads.filter((l) => l.id !== deletedId),
+          activities: state.activities.filter((a) => a.leadId !== deletedId),
+        }));
+        useFollowUpStore.setState((state) => ({
+          followUps: state.followUps.filter((f) => f.leadId !== deletedId),
+        }));
+        deleteLeadFromDb(deletedId).catch(() => {});
+        const known = loadKnownCloudIds();
+        saveKnownCloudIds({
+          ...known,
+          leads: known.leads.filter((id) => id !== deletedId),
+        });
+      } else if (payload.new) {
+        const lead = mapRowToLead(payload.new);
+        useLeadStore.setState((state) => {
+          const exists = state.leads.some((l) => l.id === lead.id);
+          const next = exists
+            ? state.leads.map((l) => (l.id === lead.id ? lead : l))
+            : [lead, ...state.leads];
+          saveLeadsToDb(next).catch(() => {});
+          return { leads: next };
+        });
+      }
+    },
+
+    onFollowUpChange: (payload) => {
+      if (payload.eventType === 'DELETE') {
+        const deletedId = payload.old?.id;
+        if (!deletedId) return;
+        useFollowUpStore.setState((state) => ({
+          followUps: state.followUps.filter((f) => f.id !== deletedId),
+        }));
+        deleteFollowUpFromDb(deletedId).catch(() => {});
+      } else if (payload.new) {
+        const fu = mapRowToFollowUp(payload.new);
+        useFollowUpStore.setState((state) => {
+          const exists = state.followUps.some((f) => f.id === fu.id);
+          const next = exists
+            ? state.followUps.map((f) => (f.id === fu.id ? fu : f))
+            : [fu, ...state.followUps];
+          saveFollowUpsToDb(next).catch(() => {});
+          return { followUps: next };
+        });
+      }
+    },
+
+    onActivityChange: (payload) => {
+      if (payload.eventType === 'DELETE') {
+        const deletedId = payload.old?.id;
+        if (!deletedId) return;
+        useLeadStore.setState((state) => ({
+          activities: state.activities.filter((a) => a.id !== deletedId),
+        }));
+      } else if (payload.new) {
+        const act = mapRowToActivity(payload.new);
+        useLeadStore.setState((state) => {
+          const exists = state.activities.some((a) => a.id === act.id);
+          const next = exists
+            ? state.activities.map((a) => (a.id === act.id ? act : a))
+            : [act, ...state.activities];
+          saveActivitiesToDb(next).catch(() => {});
+          return { activities: next };
+        });
+      }
+    },
+
+    onQuotationChange: (payload) => {
+      if (payload.eventType === 'DELETE') {
+        const deletedId = payload.old?.id;
+        if (!deletedId) return;
+        useQuotationStore.setState((state) => ({
+          quotations: state.quotations.filter((q) => q.id !== deletedId),
+        }));
+      } else if (payload.new) {
+        const q = mapRowToQuotation(payload.new);
+        useQuotationStore.setState((state) => {
+          const exists = state.quotations.some((item) => item.id === q.id);
+          const next = exists
+            ? state.quotations.map((item) => (item.id === q.id ? q : item))
+            : [q, ...state.quotations];
+          saveQuotationsToDb(next).catch(() => {});
+          return { quotations: next };
+        });
+      }
+    },
+
+    onProjectChange: (payload) => {
+      if (payload.eventType === 'DELETE') {
+        const deletedId = payload.old?.id;
+        if (!deletedId) return;
+        useProjectStore.setState((state) => ({
+          projects: state.projects.filter((p) => p.id !== deletedId),
+        }));
+      } else if (payload.new) {
+        const p = mapRowToProject(payload.new);
+        useProjectStore.setState((state) => {
+          const exists = state.projects.some((item) => item.id === p.id);
+          const next = exists
+            ? state.projects.map((item) => (item.id === p.id ? p : item))
+            : [p, ...state.projects];
+          saveProjectsToDb(next).catch(() => {});
+          return { projects: next };
+        });
+      }
+    },
+
+    onUserChange: (payload) => {
+      if (payload.eventType === 'DELETE') {
+        const deletedId = payload.old?.id;
+        if (!deletedId || isSystemUserId(deletedId)) return;
+        useAuthStore.setState((state) => ({
+          users: state.users.filter((u) => u.id !== deletedId),
+        }));
+        deleteUserFromDb(deletedId).catch(() => {});
+        return;
+      }
+
+      const row = payload.new;
+      if (!row?.id) return;
+
+      // Real-time Audit Log sync
+      if (row.id === 'sys-audit-logs' && Array.isArray(row.permissions?.logs)) {
+        useAuditStore.setState({ logs: row.permissions.logs });
+        saveAuditLogsToDb(row.permissions.logs).catch(() => {});
+        return;
+      }
+
+      // Real-time Deletion Tombstone sync across devices
+      if (row.id === 'sys-deleted-ids' && row.permissions) {
+        const delLeads = new Set(Object.keys(row.permissions.leads || {}));
+        const delFus = new Set(Object.keys(row.permissions.follow_ups || {}));
+        const delUsers = new Set(Object.keys(row.permissions.users || {}));
+
+        if (delLeads.size > 0) {
+          useLeadStore.setState((s) => ({
+            leads: s.leads.filter((l) => !delLeads.has(l.id)),
+            activities: s.activities.filter((a) => !delLeads.has(a.leadId)),
+          }));
+          delLeads.forEach((id) => deleteLeadFromDb(id).catch(() => {}));
+        }
+        if (delFus.size > 0) {
+          useFollowUpStore.setState((s) => ({
+            followUps: s.followUps.filter((f) => !delFus.has(f.id)),
+          }));
+          delFus.forEach((id) => deleteFollowUpFromDb(id).catch(() => {}));
+        }
+        if (delUsers.size > 0) {
+          useAuthStore.setState((s) => ({
+            users: s.users.filter((u) => !delUsers.has(u.id)),
+          }));
+          delUsers.forEach((id) => deleteUserFromDb(id).catch(() => {}));
+        }
+        return;
+      }
+
+      if (isSystemUserId(row.id)) return;
+
+      const user = mapRowToUser(row);
+      useAuthStore.setState((state) => {
+        const exists = state.users.some((u) => u.id === user.id);
+        const nextUsers = exists
+          ? state.users.map((u) => (u.id === user.id ? user : u))
+          : [...state.users, user];
+        const nextCurrent =
+          state.isAuthenticated && state.currentUser.id === user.id
+            ? { ...user, currentSessionId: state.activeSessionId || user.currentSessionId }
+            : state.currentUser;
+        saveUsersToDb(nextUsers).catch(() => {});
+        return { users: nextUsers, currentUser: nextCurrent };
+      });
+    },
+  });
 }
 
 /**
@@ -526,17 +738,6 @@ export async function restoreCompleteBackup(dump: DatabaseDump): Promise<{
     useAuthStore.setState({ users: dump.users });
     await pushAllUsersToSupabase(dump.users).catch(() => {});
   }
-
-  // Also sync restored backup up to MongoDB Cloud immediately
-  await pushAllToMongo({
-    users: useAuthStore.getState().users,
-    leads: useLeadStore.getState().leads,
-    activities: useLeadStore.getState().activities,
-    follow_ups: useFollowUpStore.getState().followUps,
-    quotations: useQuotationStore.getState().quotations,
-    projects: useProjectStore.getState().projects,
-    audit_logs: useAuditStore.getState().logs,
-  }).catch(() => {});
 
   auditLog({
     action: 'sync',
