@@ -1140,6 +1140,113 @@ describe('15. Phone Number Strict Indian Formatting (+91 and 10 Digits Only) & D
   });
 });
 
+describe('16. Cloud Sync Persistence & Date/Sheet Hardening', () => {
+  test('mapLeadToRow sanitizes non-SQL free-text dates like Immediate to null', async () => {
+    const { mapLeadToRow } = await import('@/services/supabaseService');
+    const row = mapLeadToRow({
+      id: 'lead-date-test-1',
+      leadCode: 'EUS-9001',
+      name: 'Date Test Client',
+      phone: '+91 9876543210',
+      email: 'test@example.com',
+      city: 'Pune',
+      locality: 'Baner',
+      source: 'Channel Partner',
+      propertyType: '3 BHK',
+      carpetArea: 1500,
+      projectType: 'Full Home',
+      budget: 3500000,
+      expectedPossessionDate: 'Immediate',
+      expectedStartDate: 'Next Month',
+      stylePreference: ['Minimalist'],
+      temperature: 'hot',
+      stage: 'new_lead',
+      phase: 'enquiry',
+      assignedTo: 'user-1',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+      lastActivityAt: '2026-12-01T10:00:00.000Z',
+      expectedValue: 3500000,
+      winProbability: 70,
+      tags: [],
+    });
+
+    expect(row.expected_possession_date).toBeNull();
+    expect(row.expected_start_date).toBeNull();
+
+    const isoRow = mapLeadToRow({
+      id: 'lead-date-test-2',
+      leadCode: 'EUS-9002',
+      name: 'ISO Date Client',
+      phone: '+91 9876543211',
+      email: 'test2@example.com',
+      city: 'Pune',
+      locality: 'Wakad',
+      source: 'Website',
+      propertyType: '2 BHK',
+      carpetArea: 1100,
+      projectType: 'Full Home',
+      budget: 2500000,
+      expectedPossessionDate: '2027-01-15T00:00:00.000Z',
+      stylePreference: [],
+      temperature: 'warm',
+      stage: 'new_lead',
+      phase: 'enquiry',
+      assignedTo: 'user-1',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+      lastActivityAt: '2026-12-01T10:00:00.000Z',
+      expectedValue: 2500000,
+      winProbability: 50,
+      tags: [],
+    });
+    expect(isoRow.expected_possession_date).toBe('2027-01-15');
+  });
+
+  test('importSheetLeads preserves CRM-created leads with lead- prefix IDs', async () => {
+    const { useLeadStore } = await import('@/store/useLeadStore');
+    const store = useLeadStore.getState();
+    store.resetData();
+
+    const created = store.addLead({
+      name: 'Cloud Persisted Client',
+      phone: '+91 9123456789',
+      email: 'cloud@test.in',
+      city: 'Pune',
+      locality: 'Kothrud',
+      source: 'Channel Partner',
+      propertyType: '3 BHK',
+      carpetArea: 1400,
+      projectType: 'Full Home',
+      budget: 4200000,
+      expectedPossessionDate: '2026-12-30',
+      stylePreference: ['Contemporary'],
+      temperature: 'hot',
+      stage: 'new_lead',
+      assignedTo: 'user-1',
+      expectedValue: 4200000,
+      winProbability: 75,
+      tags: [],
+    });
+
+    expect(created.id.startsWith('lead-')).toBe(true);
+    store.importSheetLeads([created], { replace: true });
+    expect(useLeadStore.getState().leads.some((l) => l.id === created.id)).toBe(true);
+  });
+
+  test('verifyGoogleSheetWebhook rejects non-exec URLs and Apps Script template prevents +91 formula errors', async () => {
+    const { verifyGoogleSheetWebhook, getGoogleAppsScriptTemplate } = await import('@/services/googleSheetService');
+
+    const invalidCheck = await verifyGoogleSheetWebhook('https://docs.google.com/spreadsheets/d/123/edit');
+    expect(invalidCheck.ok).toBe(false);
+    expect(invalidCheck.message).toContain('/exec');
+
+    const tpl = getGoogleAppsScriptTemplate();
+    expect(tpl).toContain('formatPhoneSafe');
+    expect(tpl).toContain('sheetName: sheet.getName()');
+  });
+});
+
 
 
 

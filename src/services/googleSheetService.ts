@@ -494,6 +494,56 @@ export function getGoogleSheetWebhookUrl(): string {
 }
 
 /**
+ * Verifies a Google Apps Script Web App URL via live CORS GET ping to doGet(e)
+ */
+export async function verifyGoogleSheetWebhook(
+  webhookUrl: string
+): Promise<{ ok: boolean; message: string; details?: any }> {
+  const cleanUrl = webhookUrl.trim();
+  if (!cleanUrl) {
+    return { ok: false, message: 'Webhook URL cannot be empty.' };
+  }
+  if (!cleanUrl.includes('script.google.com/macros/s/') || !cleanUrl.endsWith('/exec')) {
+    return {
+      ok: false,
+      message: 'URL must be a deployed Apps Script Web App URL ending in /exec (e.g. https://script.google.com/macros/s/.../exec).',
+    };
+  }
+
+  try {
+    const res = await fetch(cleanUrl, { method: 'GET', redirect: 'follow' });
+    const text = await res.text();
+    try {
+      const json = JSON.parse(text);
+      if (json.status === 'online') {
+        return {
+          ok: true,
+          message: `Webhook is LIVE! Connected to tab "${json.sheetName || 'Sheet1'}" (${json.rowCount ?? 0} rows).`,
+          details: json,
+        };
+      }
+    } catch {
+      if (text.includes('ServiceLogin') || text.includes('accounts.google.com')) {
+        return {
+          ok: false,
+          message: 'Google asked for login! In Apps Script, click Deploy > Manage deployments and set "Who has access" to "Anyone".',
+        };
+      }
+    }
+    return {
+      ok: res.ok,
+      message: res.ok ? 'Webhook URL reachable!' : `Webhook returned HTTP ${res.status}.`,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      message:
+        'Could not reach Apps Script Web App (likely blocked by Google access settings). Ensure Deployment "Who has access" is set to "Anyone" and the URL ends with /exec.',
+    };
+  }
+}
+
+/**
  * Dispatches an update back to Google Sheet via Google Apps Script Web App
  */
 export async function pushUpdateToGoogleSheet(
@@ -672,6 +722,16 @@ function doPost(e) {
     var doc = SpreadsheetApp.openById(SPREADSHEET_ID);
     var sheet = doc.getSheetByName("Sheet1") || doc.getSheets()[0];
     
+    // Ensure 17 headers exist if sheet is brand new
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow([
+        "Lead ID", "Date Received", "Client Name", "Phone Number", "Project Type",
+        "Possession", "Location/Address", "Budget Range", "Priority", "Status",
+        "Last Updated", "Notes", "Follow-up Stage", "Interaction Outcome",
+        "Next Action Date", "Interaction Summary", "Lead Type"
+      ]);
+    }
+    
     var data = {};
     if (e && e.postData && e.postData.contents) {
       try {
@@ -698,15 +758,27 @@ function doPost(e) {
     var hasPossession = headers.some(function(h) { return h.indexOf("possession") !== -1; });
     var colOffset = hasPossession ? 1 : 0;
 
-    // Check if updating an existing row by Lead ID
-    if (data.action === "update" && data.leadId) {
+    // Prevent Google Sheets from treating "+91 ..." as a formula (=+91)
+    function formatPhoneSafe(phoneVal) {
+      var s = String(phoneVal || "").trim();
+      return s.indexOf("+") === 0 ? "'" + s : s;
+    }
+
+    // Check if Lead ID already exists (for update OR idempotent append)
+    if (data.leadId) {
       for (var i = headerRowIdx + 1; i < rows.length; i++) {
         var rowLeadId = String(rows[i][0]).trim();
         var targetLeadId = String(data.leadId).replace("EUS-GS-", "").replace("EUS-", "").trim();
         
         if (rowLeadId === targetLeadId || rowLeadId === String(data.leadId).trim()) {
           var rowIndex = i + 1; // 1-indexed
+          if (data.clientName) sheet.getRange(rowIndex, 3).setValue(data.clientName);
+          if (data.phone) sheet.getRange(rowIndex, 4).setValue(formatPhoneSafe(data.phone));
+          if (data.projectType) sheet.getRange(rowIndex, 5).setValue(data.projectType);
           if (hasPossession && data.possession) sheet.getRange(rowIndex, 6).setValue(data.possession);
+          if (data.location) sheet.getRange(rowIndex, 6 + colOffset).setValue(data.location);
+          if (data.budget) sheet.getRange(rowIndex, 7 + colOffset).setValue(data.budget);
+          if (data.priority) sheet.getRange(rowIndex, 8 + colOffset).setValue(data.priority);
           if (data.status) sheet.getRange(rowIndex, 9 + colOffset).setValue(data.status);
           if (data.notes) sheet.getRange(rowIndex, 11 + colOffset).setValue(data.notes);
           if (data.followUpStage) sheet.getRange(rowIndex, 12 + colOffset).setValue(data.followUpStage);
@@ -726,12 +798,12 @@ function doPost(e) {
     }
     
     // Otherwise append new lead row
-    var nextRowId = "EUS-" + (sheet.getLastRow());
+    var nextRowId = "EUS-" + (sheet.getLastRow() + 2400);
     var newRow = [
       data.leadId || nextRowId,
       data.dateReceived || Utilities.formatDate(new Date(), "GMT+5:30", "yyyy-MM-dd"),
       data.clientName || "",
-      data.phone || "",
+      formatPhoneSafe(data.phone || ""),
       data.projectType || "2BHK Interior",
       data.possession || "",
       data.location || "Pune",
@@ -765,9 +837,14 @@ function doPost(e) {
 }
 
 function doGet(e) {
+  var doc = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var sheet = doc.getSheetByName("Sheet1") || doc.getSheets()[0];
   return ContentService.createTextOutput(JSON.stringify({
     status: "online",
     service: "EUS Interior Google Sheet Webhook",
+    spreadsheetId: SPREADSHEET_ID,
+    sheetName: sheet.getName(),
+    rowCount: sheet.getLastRow(),
     timestamp: new Date()
   })).setMimeType(ContentService.MimeType.JSON);
 }

@@ -21,8 +21,27 @@ import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useQuotationStore } from '@/store/useQuotationStore';
 import { useAuditStore, auditLog } from '@/store/useAuditStore';
-import { getSupabaseConfig, fetchLeadsFromSupabase, pushLeadToSupabase } from '@/services/supabaseService';
-import { fetchGoogleSheetLive, pushUpdateToGoogleSheet } from '@/services/googleSheetService';
+import {
+  getSupabaseConfig,
+  fetchLeadsFromSupabase,
+  pushLeadToSupabaseDetailed,
+  fetchActivitiesFromSupabase,
+  pushActivityToSupabase,
+  fetchFollowUpsFromSupabase,
+  pushFollowUpToSupabase,
+  fetchQuotationsFromSupabase,
+  pushQuotationToSupabase,
+  fetchProjectsFromSupabase,
+  pushProjectToSupabase,
+  fetchGoogleSheetWebhookFromSupabase,
+  saveGoogleSheetWebhookToSupabase,
+} from '@/services/supabaseService';
+import {
+  fetchGoogleSheetLive,
+  pushUpdateToGoogleSheet,
+  getGoogleSheetWebhookUrl,
+  WEBHOOK_STORAGE_KEY,
+} from '@/services/googleSheetService';
 import { Lead, FollowUp, Project, Activity, Quotation, AuditLog } from '@/types';
 
 /**
@@ -125,27 +144,112 @@ export async function hydrateStoresFromDatabase(): Promise<void> {
       }
     }
 
-    // 7. Supabase Sync (if configured)
+    // 7. Full Bidirectional Supabase Sync (Leads, Activities, Follow-ups, Quotations, Projects & Webhook URL)
     if (getSupabaseConfig().isConfigured) {
       try {
+        // 7a. Sync Google Sheet Webhook URL across devices via Supabase
+        const localWebhook = getGoogleSheetWebhookUrl();
+        const remoteWebhook = await fetchGoogleSheetWebhookFromSupabase();
+        if (!localWebhook && remoteWebhook && typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(WEBHOOK_STORAGE_KEY, remoteWebhook);
+          } catch {}
+        } else if (localWebhook && !remoteWebhook) {
+          await saveGoogleSheetWebhookToSupabase(localWebhook).catch(() => {});
+        }
+
+        // 7b. Bidirectional Leads Sync
         const remoteLeads = await fetchLeadsFromSupabase();
-        if (remoteLeads && remoteLeads.length > 0) {
-          const currentLeads = useLeadStore.getState().leads;
-          const mergedMap = new Map<string, Lead>();
-          currentLeads.forEach((l) => mergedMap.set(l.id, l));
-          remoteLeads.forEach((l) => mergedMap.set(l.id, l));
-          const allLeads = Array.from(mergedMap.values());
-          useLeadStore.setState({ leads: allLeads });
-          await saveLeadsToDb(allLeads);
-        } else {
-          // Supabase is empty: backup any current local leads to Supabase
-          const currentLeads = useLeadStore.getState().leads;
-          if (currentLeads.length > 0) {
-            for (const l of currentLeads) {
-              await pushLeadToSupabase(l).catch(() => {});
-            }
+        const remoteLeadIds = new Set(remoteLeads.map((l) => l.id));
+        const currentLeads = useLeadStore.getState().leads;
+        const localOnlyLeads = currentLeads.filter((l) => !remoteLeadIds.has(l.id));
+
+        // Upload any local-only leads to Supabase FIRST so child tables never hit FK errors
+        for (const localLead of localOnlyLeads) {
+          const res = await pushLeadToSupabaseDetailed(localLead).catch(() => ({ success: false }));
+          if (res.success && 'resolvedLeadCode' in res && res.resolvedLeadCode) {
+            localLead.leadCode = res.resolvedLeadCode;
           }
         }
+
+        // Merge remote + local leads cleanly
+        const mergedLeadMap = new Map<string, Lead>();
+        currentLeads.forEach((l) => mergedLeadMap.set(l.id, l));
+        remoteLeads.forEach((rl) => {
+          const existing = mergedLeadMap.get(rl.id);
+          if (!existing || new Date(rl.updatedAt || 0).getTime() >= new Date(existing.updatedAt || 0).getTime()) {
+            mergedLeadMap.set(rl.id, rl);
+          }
+        });
+        const allLeads = Array.from(mergedLeadMap.values());
+        useLeadStore.setState({ leads: allLeads });
+        await saveLeadsToDb(allLeads);
+
+        const validLeadIds = new Set(allLeads.map((l) => l.id));
+
+        // 7c. Bidirectional Activities Sync
+        const remoteActivities = await fetchActivitiesFromSupabase();
+        const remoteActIds = new Set(remoteActivities.map((a) => a.id));
+        const currentActivities = useLeadStore.getState().activities;
+        for (const act of currentActivities) {
+          if (!remoteActIds.has(act.id) && validLeadIds.has(act.leadId)) {
+            await pushActivityToSupabase(act).catch(() => {});
+          }
+        }
+        const mergedActMap = new Map<string, Activity>();
+        currentActivities.forEach((a) => mergedActMap.set(a.id, a));
+        remoteActivities.forEach((a) => mergedActMap.set(a.id, a));
+        const allActivities = Array.from(mergedActMap.values());
+        useLeadStore.setState({ activities: allActivities });
+        await saveActivitiesToDb(allActivities);
+
+        // 7d. Bidirectional Follow-Ups Sync
+        const remoteFollowUps = await fetchFollowUpsFromSupabase();
+        const remoteFuIds = new Set(remoteFollowUps.map((f) => f.id));
+        const currentFollowUps = useFollowUpStore.getState().followUps;
+        for (const fu of currentFollowUps) {
+          if (!remoteFuIds.has(fu.id) && validLeadIds.has(fu.leadId)) {
+            await pushFollowUpToSupabase(fu).catch(() => {});
+          }
+        }
+        const mergedFuMap = new Map<string, FollowUp>();
+        currentFollowUps.forEach((f) => mergedFuMap.set(f.id, f));
+        remoteFollowUps.forEach((f) => mergedFuMap.set(f.id, f));
+        const allFollowUps = Array.from(mergedFuMap.values());
+        useFollowUpStore.setState({ followUps: allFollowUps });
+        await saveFollowUpsToDb(allFollowUps);
+
+        // 7e. Bidirectional Quotations Sync
+        const remoteQuotes = await fetchQuotationsFromSupabase();
+        const remoteQuoteIds = new Set(remoteQuotes.map((q) => q.id));
+        const currentQuotes = useQuotationStore.getState().quotations;
+        for (const q of currentQuotes) {
+          if (!remoteQuoteIds.has(q.id) && validLeadIds.has(q.leadId)) {
+            await pushQuotationToSupabase(q).catch(() => {});
+          }
+        }
+        const mergedQuoteMap = new Map<string, Quotation>();
+        currentQuotes.forEach((q) => mergedQuoteMap.set(q.id, q));
+        remoteQuotes.forEach((q) => mergedQuoteMap.set(q.id, q));
+        const allQuotes = Array.from(mergedQuoteMap.values());
+        useQuotationStore.setState({ quotations: allQuotes });
+        await saveQuotationsToDb(allQuotes);
+
+        // 7f. Bidirectional Projects Sync
+        const remoteProjects = await fetchProjectsFromSupabase();
+        const remoteProjIds = new Set(remoteProjects.map((p) => p.id));
+        const currentProjects = useProjectStore.getState().projects;
+        for (const p of currentProjects) {
+          if (!remoteProjIds.has(p.id) && validLeadIds.has(p.leadId)) {
+            await pushProjectToSupabase(p).catch(() => {});
+          }
+        }
+        const mergedProjMap = new Map<string, Project>();
+        currentProjects.forEach((p) => mergedProjMap.set(p.id, p));
+        remoteProjects.forEach((p) => mergedProjMap.set(p.id, p));
+        const allProjects = Array.from(mergedProjMap.values());
+        useProjectStore.setState({ projects: allProjects });
+        await saveProjectsToDb(allProjects);
       } catch (sbErr) {
         console.warn('Supabase auto-sync bypassed:', sbErr);
       }

@@ -170,6 +170,27 @@ export async function testSupabaseConnection(): Promise<{ success: boolean; late
 // Mapping Helpers (camelCase Lead <-> snake_case Postgres)
 // -----------------------------------------------------------------------------
 
+function toValidSqlDate(val?: string | null): string | null {
+  if (!val || typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  const isoDateMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoDateMatch) return isoDateMatch[1];
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    return parsed.toISOString().split('T')[0];
+  }
+  return null;
+}
+
+function toValidSqlTimestamp(val?: string | null): string | null {
+  if (!val || typeof val !== 'string') return null;
+  const parsed = new Date(val.trim());
+  if (!isNaN(parsed.getTime())) {
+    return parsed.toISOString();
+  }
+  return null;
+}
+
 export function mapLeadToRow(lead: Lead): Record<string, any> {
   return {
     id: lead.id,
@@ -178,41 +199,41 @@ export function mapLeadToRow(lead: Lead): Record<string, any> {
     phone: lead.phone,
     email: lead.email || null,
     city: lead.city || 'Pune',
-    locality: lead.locality,
+    locality: lead.locality || 'Pune',
     pune_zone: lead.puneZone || null,
     builder_society_name: lead.builderSocietyName || null,
     possession_status: lead.possessionStatus || null,
     target_festival: lead.targetFestival || null,
     society_work_hours: lead.societyWorkHours || null,
     address: lead.address || null,
-    source: lead.source,
-    property_type: lead.propertyType,
-    carpet_area: lead.carpetArea,
-    project_type: lead.projectType,
-    budget: lead.budget,
-    expected_possession_date: lead.expectedPossessionDate ? lead.expectedPossessionDate.split('T')[0] : null,
+    source: lead.source || 'Website',
+    property_type: lead.propertyType || '2 BHK',
+    carpet_area: Number(lead.carpetArea) || 1000,
+    project_type: lead.projectType || 'Full Home',
+    budget: Number(lead.budget) || 500000,
+    expected_possession_date: toValidSqlDate(lead.expectedPossessionDate),
     style_preference: lead.stylePreference || [],
-    temperature: lead.temperature,
-    stage: lead.stage,
-    phase: lead.phase,
+    temperature: lead.temperature || 'warm',
+    stage: lead.stage || 'new_lead',
+    phase: lead.phase || 'enquiry',
     assigned_to: lead.assignedTo || null,
-    expected_value: lead.expectedValue,
-    win_probability: lead.winProbability,
+    expected_value: Number(lead.expectedValue) || Number(lead.budget) || 500000,
+    win_probability: Number(lead.winProbability) ?? 50,
     tags: lead.tags || [],
     lost_reason: lead.lostReason || null,
     competitor_name: lead.competitorName || null,
     lost_notes: lead.lostNotes || null,
     requirements_notes: lead.requirementsNotes || null,
-    site_visit_date: lead.siteVisitDate || null,
+    site_visit_date: toValidSqlTimestamp(lead.siteVisitDate),
     site_visit_address: lead.siteVisitAddress || null,
     site_visit_status: lead.siteVisitStatus || null,
     site_visit_remarks: lead.siteVisitRemarks || null,
     site_visit_feedback: lead.siteVisitFeedback || null,
     site_visit_next_action: lead.siteVisitNextAction || null,
     assigned_designer_id: lead.assignedDesignerId || null,
-    token_amount: lead.tokenAmount || 0,
+    token_amount: Number(lead.tokenAmount) || 0,
     token_payment_mode: lead.tokenPaymentMode || null,
-    expected_start_date: lead.expectedStartDate ? lead.expectedStartDate.split('T')[0] : null,
+    expected_start_date: toValidSqlDate(lead.expectedStartDate),
     whatsapp_number: lead.whatsappNumber || null,
     campaign_name: lead.campaignName || null,
     ad_set_name: lead.adSetName || null,
@@ -221,12 +242,12 @@ export function mapLeadToRow(lead: Lead): Record<string, any> {
     preferred_callback_time: lead.preferredCallbackTime || null,
     required_services: lead.requiredServices || [],
     latest_remark_summary: lead.latestRemarkSummary || null,
-    latest_remark_date: lead.latestRemarkDate || null,
+    latest_remark_date: toValidSqlTimestamp(lead.latestRemarkDate),
     latest_remark_executive: lead.latestRemarkExecutive || null,
     latest_interest_level: lead.latestInterestLevel || null,
-    created_at: lead.createdAt,
-    updated_at: lead.updatedAt,
-    last_activity_at: lead.lastActivityAt,
+    created_at: toValidSqlTimestamp(lead.createdAt) || new Date().toISOString(),
+    updated_at: toValidSqlTimestamp(lead.updatedAt) || new Date().toISOString(),
+    last_activity_at: toValidSqlTimestamp(lead.lastActivityAt) || new Date().toISOString(),
   };
 }
 
@@ -311,28 +332,55 @@ export async function fetchLeadsFromSupabase(): Promise<Lead[]> {
   return (data || []).map(mapRowToLead);
 }
 
-export async function pushLeadToSupabase(lead: Lead): Promise<boolean> {
+export interface SupabasePushLeadResult {
+  success: boolean;
+  resolvedLeadCode?: string;
+  error?: string;
+}
+
+export async function pushLeadToSupabaseDetailed(lead: Lead): Promise<SupabasePushLeadResult> {
   const client = getSupabaseClient();
   if (!client) {
     console.warn('[Supabase] Client not configured. Cannot push lead:', lead.leadCode);
-    return false;
+    return { success: false, error: 'Supabase client is not configured.' };
   }
 
   try {
     const row = mapLeadToRow(lead);
     const { error } = await client.from('leads').upsert(row);
+
+    // Handle unique lead_code collision across multiple devices seamlessly
+    if (error && (error.code === '23505' || error.message?.includes('leads_lead_code_key'))) {
+      const uniqueCode = `${lead.leadCode}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const retryRow = { ...row, lead_code: uniqueCode };
+      const { error: retryError } = await client.from('leads').upsert(retryRow);
+      if (retryError) {
+        console.error('[Supabase Error Retry]', retryError.message, retryError);
+        logger.warn('Error saving lead to Supabase after code retry', { error: retryError });
+        return { success: false, error: retryError.message };
+      }
+      console.log('[Supabase Success] Lead synced with resolved code:', uniqueCode, lead.name);
+      return { success: true, resolvedLeadCode: uniqueCode };
+    }
+
     if (error) {
       console.error('[Supabase Error]', error.message, error);
       logger.warn('Error saving lead to Supabase', { error });
-      return false;
+      return { success: false, error: error.message };
     }
+
     console.log('[Supabase Success] Lead synced:', lead.leadCode, lead.name);
-    return true;
-  } catch (err) {
+    return { success: true };
+  } catch (err: any) {
     console.error('[Supabase Exception]', err);
     logger.warn('Exception saving lead to Supabase', { error: err });
-    return false;
+    return { success: false, error: err?.message || 'Network exception saving to Supabase' };
   }
+}
+
+export async function pushLeadToSupabase(lead: Lead): Promise<boolean> {
+  const res = await pushLeadToSupabaseDetailed(lead);
+  return res.success;
 }
 
 export async function deleteLeadFromSupabase(leadId: string): Promise<boolean> {
@@ -341,6 +389,7 @@ export async function deleteLeadFromSupabase(leadId: string): Promise<boolean> {
 
   try {
     const { error } = await client.from('leads').delete().eq('id', leadId);
+    if (error) console.error('[Supabase Delete Lead Error]', error.message);
     return !error;
   } catch (err) {
     logger.warn('Error deleting lead from Supabase', { error: err });
@@ -392,14 +441,14 @@ export async function pushActivityToSupabase(activity: Activity): Promise<boolea
       type: activity.type,
       user_id: activity.userId || null,
       user_name: activity.userName,
-      timestamp: activity.timestamp,
+      timestamp: toValidSqlTimestamp(activity.timestamp) || new Date().toISOString(),
       outcome: activity.outcome || null,
-      remark: activity.remark,
+      remark: activity.remark || '',
       customer_response: activity.customerResponse || null,
       interest_level: activity.interestLevel || null,
       main_objection: activity.mainObjection || null,
       next_action: activity.nextAction || null,
-      next_follow_up_date: activity.nextFollowUpDate || null,
+      next_follow_up_date: toValidSqlDate(activity.nextFollowUpDate),
       next_follow_up_time: activity.nextFollowUpTime || null,
       attachment_name: activity.attachmentName || null,
       attachment_url: activity.attachmentUrl || null,
@@ -407,8 +456,13 @@ export async function pushActivityToSupabase(activity: Activity): Promise<boolea
     };
 
     const { error } = await client.from('activities').upsert(row);
-    return !error;
+    if (error) {
+      console.error('[Supabase Activity Error]', error.message, error);
+      return false;
+    }
+    return true;
   } catch (err) {
+    console.error('[Supabase Activity Exception]', err);
     return false;
   }
 }
@@ -459,11 +513,11 @@ export async function pushFollowUpToSupabase(followUp: FollowUp): Promise<boolea
       lead_id: followUp.leadId,
       lead_name: followUp.leadName,
       lead_phone: followUp.leadPhone || null,
-      type: followUp.type,
-      due_date: followUp.dueDate,
+      type: followUp.type || 'call',
+      due_date: toValidSqlDate(followUp.dueDate) || new Date().toISOString().split('T')[0],
       time: followUp.time || null,
       note: followUp.note || null,
-      status: followUp.status,
+      status: followUp.status || 'pending',
       assigned_to: followUp.assignedTo || null,
       priority: followUp.priority || 'normal',
       pune_zone: followUp.puneZone || null,
@@ -472,21 +526,68 @@ export async function pushFollowUpToSupabase(followUp: FollowUp): Promise<boolea
       sentiment_score: followUp.sentimentScore || null,
       reschedule_reason: followUp.rescheduleReason || null,
       rescheduled_count: followUp.rescheduledCount || 0,
-      completed_at: followUp.completedAt || null,
+      completed_at: toValidSqlTimestamp(followUp.completedAt),
       completed_by: followUp.completedBy || null,
       completed_by_name: followUp.completedByName || null,
       stage_at_creation: followUp.stageAtCreation || null,
       stage_at_completion: followUp.stageAtCompletion || null,
-      created_at: followUp.createdAt || new Date().toISOString(),
+      created_at: toValidSqlTimestamp(followUp.createdAt) || new Date().toISOString(),
       created_by: followUp.createdBy || null,
       created_by_name: followUp.createdByName || null,
     };
 
     const { error } = await client.from('follow_ups').upsert(row);
-    return !error;
+    if (error) {
+      console.error('[Supabase FollowUp Error]', error.message, error);
+      return false;
+    }
+    return true;
   } catch (err) {
+    console.error('[Supabase FollowUp Exception]', err);
     return false;
   }
+}
+
+export async function deleteFollowUpFromSupabase(followUpId: string): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const { error } = await client.from('follow_ups').delete().eq('id', followUpId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchQuotationsFromSupabase(): Promise<Quotation[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client.from('quotations').select('*').order('created_at', { ascending: false });
+  if (error) return [];
+
+  return (data || []).map((row) => ({
+    id: row.id,
+    leadId: row.lead_id,
+    leadName: row.lead_name,
+    version: Number(row.version) || 1,
+    title: row.title,
+    lineItems: Array.isArray(row.line_items) ? row.line_items : [],
+    subtotal: Number(row.subtotal) || 0,
+    discountPercent: Number(row.discount_percent) || 0,
+    discountAmount: Number(row.discount_amount) || 0,
+    discountApprovalStatus: row.discount_approval_status || 'not_needed',
+    discountApprovedBy: row.discount_approved_by || undefined,
+    discountRequestedNote: row.discount_requested_note || undefined,
+    gstPercent: Number(row.gst_percent) || 18,
+    gstAmount: Number(row.gst_amount) || 0,
+    total: Number(row.total) || 0,
+    status: row.status || 'draft',
+    validUntil: row.valid_until || '',
+    createdAt: row.created_at || new Date().toISOString(),
+    createdBy: row.created_by || '',
+    pdfUrl: row.pdf_url || undefined,
+  }));
 }
 
 export async function pushQuotationToSupabase(quote: Quotation): Promise<boolean> {
@@ -500,7 +601,7 @@ export async function pushQuotationToSupabase(quote: Quotation): Promise<boolean
       lead_name: quote.leadName,
       version: quote.version,
       title: quote.title,
-      line_items: quote.lineItems,
+      line_items: quote.lineItems || [],
       subtotal: quote.subtotal,
       discount_percent: quote.discountPercent,
       discount_amount: quote.discountAmount,
@@ -511,17 +612,55 @@ export async function pushQuotationToSupabase(quote: Quotation): Promise<boolean
       gst_amount: quote.gstAmount,
       total: quote.total,
       status: quote.status,
-      valid_until: quote.validUntil || null,
-      created_at: quote.createdAt,
-      created_by: quote.createdBy,
+      valid_until: toValidSqlDate(quote.validUntil),
+      created_at: toValidSqlTimestamp(quote.createdAt) || new Date().toISOString(),
+      created_by: quote.createdBy || null,
       pdf_url: quote.pdfUrl || null,
     };
 
     const { error } = await client.from('quotations').upsert(row);
-    return !error;
+    if (error) {
+      console.error('[Supabase Quotation Error]', error.message, error);
+      return false;
+    }
+    return true;
   } catch (err) {
+    console.error('[Supabase Quotation Exception]', err);
     return false;
   }
+}
+
+export async function fetchProjectsFromSupabase(): Promise<Project[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client.from('projects').select('*').order('created_at', { ascending: false });
+  if (error) return [];
+
+  return (data || []).map((row) => ({
+    id: row.id,
+    leadId: row.lead_id,
+    leadCode: row.lead_code,
+    clientName: row.client_name,
+    clientPhone: row.client_phone || '',
+    propertyType: row.property_type || '2 BHK',
+    carpetArea: Number(row.carpet_area) || 0,
+    location: row.location || 'Pune',
+    contractValue: Number(row.contract_value) || 0,
+    tokenReceived: Number(row.token_received) || 0,
+    totalPaid: Number(row.total_paid) || 0,
+    startDate: row.start_date || '',
+    targetHandoverDate: row.target_handover_date || '',
+    actualHandoverDate: row.actual_handover_date || undefined,
+    siteEngineer: row.site_engineer || '',
+    leadDesigner: row.lead_designer || '',
+    status: row.status || 'planning',
+    progressPercent: Number(row.progress_percent) || 0,
+    milestones: Array.isArray(row.milestones) ? row.milestones : [],
+    payments: Array.isArray(row.payments) ? row.payments : [],
+    siteUpdates: Array.isArray(row.site_updates) ? row.site_updates : [],
+    checklist: Array.isArray(row.checklist) ? row.checklist : [],
+  }));
 }
 
 export async function pushProjectToSupabase(proj: Project): Promise<boolean> {
@@ -541,11 +680,11 @@ export async function pushProjectToSupabase(proj: Project): Promise<boolean> {
       contract_value: proj.contractValue,
       token_received: proj.tokenReceived,
       total_paid: proj.totalPaid,
-      start_date: proj.startDate || null,
-      target_handover_date: proj.targetHandoverDate || null,
-      actual_handover_date: proj.actualHandoverDate || null,
-      site_engineer: proj.siteEngineer,
-      lead_designer: proj.leadDesigner,
+      start_date: toValidSqlDate(proj.startDate),
+      target_handover_date: toValidSqlDate(proj.targetHandoverDate),
+      actual_handover_date: toValidSqlDate(proj.actualHandoverDate),
+      site_engineer: proj.siteEngineer || null,
+      lead_designer: proj.leadDesigner || null,
       status: proj.status,
       progress_percent: proj.progressPercent,
       milestones: proj.milestones || [],
@@ -556,9 +695,57 @@ export async function pushProjectToSupabase(proj: Project): Promise<boolean> {
     };
 
     const { error } = await client.from('projects').upsert(row);
-    return !error;
+    if (error) {
+      console.error('[Supabase Project Error]', error.message, error);
+      return false;
+    }
+    return true;
   } catch (err) {
+    console.error('[Supabase Project Exception]', err);
     return false;
+  }
+}
+
+/**
+ * Persists Google Apps Script Webhook URL in Supabase public.users system config row
+ * so configuring the Google Sheet webhook on one device works across all devices.
+ */
+export async function saveGoogleSheetWebhookToSupabase(webhookUrl: string): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+
+  try {
+    const { error } = await client.from('users').upsert({
+      id: 'sys-webhook-config',
+      name: 'Google Sheet Webhook Config',
+      email: 'sheet-webhook@system.eus',
+      role: 'system',
+      title: webhookUrl.trim(),
+      status: 'active',
+      permissions: { googleSheetWebhookUrl: webhookUrl.trim() },
+      updated_at: new Date().toISOString(),
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchGoogleSheetWebhookFromSupabase(): Promise<string> {
+  const client = getSupabaseClient();
+  if (!client) return '';
+
+  try {
+    const { data, error } = await client
+      .from('users')
+      .select('title, permissions')
+      .eq('id', 'sys-webhook-config')
+      .maybeSingle();
+
+    if (error || !data) return '';
+    return (data.permissions?.googleSheetWebhookUrl || data.title || '').trim();
+  } catch {
+    return '';
   }
 }
 
@@ -575,97 +762,149 @@ export async function pushAllLocalDataToSupabase(data: {
   const client = getSupabaseClient();
   if (!client) throw new Error('Supabase is not configured.');
 
-  // 1. Leads
+  const uploadedLeadIds = new Set<string>();
+
+  // 1. Leads (upload one-by-one fallback if batch hits a unique lead_code collision)
   if (data.leads.length > 0) {
     const leadRows = data.leads.map(mapLeadToRow);
     const { error } = await client.from('leads').upsert(leadRows);
-    if (error) throw new Error(`Failed to upload leads: ${error.message}`);
+    if (error) {
+      // Retry individually so duplicate lead_code auto-resolves cleanly
+      for (const lead of data.leads) {
+        const res = await pushLeadToSupabaseDetailed(lead);
+        if (!res.success) {
+          throw new Error(`Failed to upload lead ${lead.name}: ${res.error}`);
+        }
+        uploadedLeadIds.add(lead.id);
+      }
+    } else {
+      data.leads.forEach((l) => uploadedLeadIds.add(l.id));
+    }
   }
 
-  // 2. Activities
-  if (data.activities.length > 0) {
-    const activityRows = data.activities.map((a) => ({
+  // 2. Activities (only for leads present in DB to satisfy FK constraint)
+  const validActivities = data.activities.filter((a) => uploadedLeadIds.has(a.leadId));
+  if (validActivities.length > 0) {
+    const activityRows = validActivities.map((a) => ({
       id: a.id,
       lead_id: a.leadId,
       type: a.type,
       user_id: a.userId || null,
       user_name: a.userName,
-      timestamp: a.timestamp,
+      timestamp: toValidSqlTimestamp(a.timestamp) || new Date().toISOString(),
       outcome: a.outcome || null,
-      remark: a.remark,
+      remark: a.remark || '',
+      customer_response: a.customerResponse || null,
+      interest_level: a.interestLevel || null,
+      main_objection: a.mainObjection || null,
+      next_action: a.nextAction || null,
+      next_follow_up_date: toValidSqlDate(a.nextFollowUpDate),
+      next_follow_up_time: a.nextFollowUpTime || null,
       metadata: a.metadata || {},
     }));
-    await client.from('activities').upsert(activityRows);
+    const { error } = await client.from('activities').upsert(activityRows);
+    if (error) console.warn('[Supabase Push] Activities warning:', error.message);
   }
 
   // 3. Follow-ups
-  if (data.followUps.length > 0) {
-    const followUpRows = data.followUps.map((f) => ({
+  const validFollowUps = data.followUps.filter((f) => uploadedLeadIds.has(f.leadId));
+  if (validFollowUps.length > 0) {
+    const followUpRows = validFollowUps.map((f) => ({
       id: f.id,
       lead_id: f.leadId,
       lead_name: f.leadName,
       lead_phone: f.leadPhone || null,
-      type: f.type,
-      due_date: f.dueDate,
+      type: f.type || 'call',
+      due_date: toValidSqlDate(f.dueDate) || new Date().toISOString().split('T')[0],
       time: f.time || null,
       note: f.note || null,
-      status: f.status,
+      status: f.status || 'pending',
       assigned_to: f.assignedTo || null,
       priority: f.priority || 'normal',
+      pune_zone: f.puneZone || null,
+      society_name: f.societyName || null,
       outcome_summary: f.outcomeSummary || null,
-      created_at: f.createdAt || new Date().toISOString(),
+      sentiment_score: f.sentimentScore || null,
+      reschedule_reason: f.rescheduleReason || null,
+      rescheduled_count: f.rescheduledCount || 0,
+      completed_at: toValidSqlTimestamp(f.completedAt),
+      completed_by: f.completedBy || null,
+      completed_by_name: f.completedByName || null,
+      stage_at_creation: f.stageAtCreation || null,
+      stage_at_completion: f.stageAtCompletion || null,
+      created_at: toValidSqlTimestamp(f.createdAt) || new Date().toISOString(),
+      created_by: f.createdBy || null,
+      created_by_name: f.createdByName || null,
     }));
-    await client.from('follow_ups').upsert(followUpRows);
+    const { error } = await client.from('follow_ups').upsert(followUpRows);
+    if (error) console.warn('[Supabase Push] FollowUps warning:', error.message);
   }
 
   // 4. Quotations
-  if (data.quotations.length > 0) {
-    const quoteRows = data.quotations.map((q) => ({
+  const validQuotes = data.quotations.filter((q) => uploadedLeadIds.has(q.leadId));
+  if (validQuotes.length > 0) {
+    const quoteRows = validQuotes.map((q) => ({
       id: q.id,
       lead_id: q.leadId,
       lead_name: q.leadName,
       version: q.version,
       title: q.title,
-      line_items: q.lineItems,
+      line_items: q.lineItems || [],
       subtotal: q.subtotal,
       discount_percent: q.discountPercent,
       discount_amount: q.discountAmount,
+      discount_approval_status: q.discountApprovalStatus || 'not_needed',
+      discount_approved_by: q.discountApprovedBy || null,
+      discount_requested_note: q.discountRequestedNote || null,
       gst_percent: q.gstPercent,
       gst_amount: q.gstAmount,
       total: q.total,
       status: q.status,
-      valid_until: q.validUntil || null,
-      created_at: q.createdAt,
-      created_by: q.createdBy,
+      valid_until: toValidSqlDate(q.validUntil),
+      created_at: toValidSqlTimestamp(q.createdAt) || new Date().toISOString(),
+      created_by: q.createdBy || null,
     }));
-    await client.from('quotations').upsert(quoteRows);
+    const { error } = await client.from('quotations').upsert(quoteRows);
+    if (error) console.warn('[Supabase Push] Quotations warning:', error.message);
   }
 
   // 5. Projects
-  if (data.projects.length > 0) {
-    const projRows = data.projects.map((p) => ({
+  const validProjects = data.projects.filter((p) => uploadedLeadIds.has(p.leadId));
+  if (validProjects.length > 0) {
+    const projRows = validProjects.map((p) => ({
       id: p.id,
       lead_id: p.leadId,
       lead_code: p.leadCode,
       client_name: p.clientName,
       client_phone: p.clientPhone || null,
+      property_type: p.propertyType,
+      carpet_area: p.carpetArea,
+      location: p.location,
       contract_value: p.contractValue,
       token_received: p.tokenReceived,
       total_paid: p.totalPaid,
+      start_date: toValidSqlDate(p.startDate),
+      target_handover_date: toValidSqlDate(p.targetHandoverDate),
+      actual_handover_date: toValidSqlDate(p.actualHandoverDate),
+      site_engineer: p.siteEngineer || null,
+      lead_designer: p.leadDesigner || null,
       status: p.status,
       progress_percent: p.progressPercent,
       milestones: p.milestones || [],
       payments: p.payments || [],
+      site_updates: p.siteUpdates || [],
+      checklist: p.checklist || [],
       created_at: new Date().toISOString(),
     }));
-    await client.from('projects').upsert(projRows);
+    const { error } = await client.from('projects').upsert(projRows);
+    if (error) console.warn('[Supabase Push] Projects warning:', error.message);
   }
 
   return {
     totalLeads: data.leads.length,
-    totalFollowups: data.followUps.length,
-    totalQuotations: data.quotations.length,
-    totalProjects: data.projects.length,
+    totalFollowups: validFollowUps.length,
+    totalQuotations: validQuotes.length,
+    totalProjects: validProjects.length,
   };
 }
 

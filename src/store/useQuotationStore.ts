@@ -53,12 +53,22 @@ export const useQuotationStore = create<QuotationState>()(
         set((state) => ({
           quotations: state.quotations.map((q) => (q.id === id ? { ...q, ...updates } : q)),
         }));
+        const updated = get().quotations.find((q) => q.id === id);
+        if (updated) {
+          saveQuotationToDb(updated).catch(() => {});
+          pushQuotationToSupabase(updated).catch(() => {});
+        }
       },
 
       updateQuotationStatus: (id, status) => {
         set((state) => ({
           quotations: state.quotations.map((q) => (q.id === id ? { ...q, status } : q)),
         }));
+        const updated = get().quotations.find((q) => q.id === id);
+        if (updated) {
+          saveQuotationToDb(updated).catch(() => {});
+          pushQuotationToSupabase(updated).catch(() => {});
+        }
       },
 
       approveDiscount: (id, approverName) => {
@@ -74,6 +84,11 @@ export const useQuotationStore = create<QuotationState>()(
               : q
           ),
         }));
+        const updated = get().quotations.find((q) => q.id === id);
+        if (updated) {
+          saveQuotationToDb(updated).catch(() => {});
+          pushQuotationToSupabase(updated).catch(() => {});
+        }
       },
 
       rejectDiscount: (id) => {
@@ -88,6 +103,11 @@ export const useQuotationStore = create<QuotationState>()(
               : q
           ),
         }));
+        const updated = get().quotations.find((q) => q.id === id);
+        if (updated) {
+          saveQuotationToDb(updated).catch(() => {});
+          pushQuotationToSupabase(updated).catch(() => {});
+        }
       },
 
       getQuotationsForLead: (leadId) => {

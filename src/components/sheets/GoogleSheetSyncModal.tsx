@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLeadStore } from '@/store/useLeadStore';
 import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useUiStore } from '@/store/useUiStore';
@@ -13,7 +13,10 @@ import {
   testDispatchLeadAndVerify,
   TestLeadDispatchResult,
   isGoogleSheetWebhookConfigured,
+  getGoogleSheetWebhookUrl,
+  verifyGoogleSheetWebhook,
 } from '@/services/googleSheetService';
+import { saveGoogleSheetWebhookToSupabase } from '@/services/supabaseService';
 import { exportLeadsToExcel } from '@/services/excelService';
 import { syncAllLeadsToGoogleSheetWebhook } from '@/services/dataSyncService';
 import { usePermission } from '@/hooks/usePermission';
@@ -53,8 +56,14 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
   const { canExportData } = usePermission();
 
   const [activeTab, setActiveTab] = useState<'status' | 'test' | 'preview' | 'script' | 'settings'>('status');
-  const [webhookUrl, setWebhookUrl] = useState<string>(() => localStorage.getItem(WEBHOOK_STORAGE_KEY) || '');
+  const [webhookUrl, setWebhookUrl] = useState<string>(() => getGoogleSheetWebhookUrl());
   const [copiedScript, setCopiedScript] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setWebhookUrl(getGoogleSheetWebhookUrl());
+    }
+  }, [isOpen]);
   const [isTestingWebhook, setIsTestingWebhook] = useState(false);
   const [isPushingAll, setIsPushingAll] = useState(false);
   const [pushProgress, setPushProgress] = useState<{ current: number; total: number } | null>(null);
@@ -148,10 +157,33 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
     }
   };
 
-  const handleSaveWebhook = (e: React.FormEvent) => {
+  const handleSaveWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
-    localStorage.setItem(WEBHOOK_STORAGE_KEY, webhookUrl.trim());
-    toast.success('Google Apps Script Webhook URL saved successfully.');
+    const cleaned = webhookUrl.trim();
+    if (cleaned && (!cleaned.includes('script.google.com/macros/s/') || !cleaned.endsWith('/exec'))) {
+      toast.error('Invalid Google Apps Script URL', {
+        description: 'Copy the Web App URL ending in /exec from Deploy > New deployment.',
+      });
+      return;
+    }
+
+    localStorage.setItem(WEBHOOK_STORAGE_KEY, cleaned);
+    await saveGoogleSheetWebhookToSupabase(cleaned).catch(() => {});
+
+    if (cleaned) {
+      toast.success('Webhook URL saved & synced across all devices! Verifying live...');
+      const check = await verifyGoogleSheetWebhook(cleaned);
+      if (check.ok) {
+        toast.success(check.message);
+      } else {
+        toast.warning('Saved URL, but verification returned a warning', {
+          description: check.message,
+          duration: 8000,
+        });
+      }
+    } else {
+      toast.info('Google Sheet Webhook URL cleared.');
+    }
   };
 
   const handleTestWebhook = async () => {
@@ -161,26 +193,16 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
     }
     setIsTestingWebhook(true);
     try {
-      const res = await pushUpdateToGoogleSheet(
-        {
-          action: 'update',
-          leadId: '1',
-          clientName: 'Test Sync Ping',
-          phone: '+91 9999999999',
-          projectType: '2BHK Interior',
-          location: 'Pune Test',
-          budget: '1.6 Lakhs',
-          priority: 'High',
-          status: 'Contacted / Discovery',
-          summary: 'Ping tested from EUS Interior UI console.',
-        },
-        webhookUrl.trim()
-      );
-      if (res.success) {
-        toast.success('Webhook dispatch successful! Google Sheet received signal.');
-      } else {
-        toast.error(res.message);
+      const check = await verifyGoogleSheetWebhook(webhookUrl.trim());
+      if (!check.ok) {
+        toast.error('Webhook Verification Failed', {
+          description: check.message,
+          duration: 9000,
+        });
+        return;
       }
+
+      toast.success(check.message);
     } catch (err: any) {
       toast.error(`Webhook test failed: ${err.message}`);
     } finally {
@@ -293,11 +315,17 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
               <div className="card-luxe p-5 bg-gradient-to-br from-surface to-surface-subtle relative overflow-hidden">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1.5 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10px] text-emerald-400 font-bold flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Google Sheet Connected & Active
-                      </span>
-                      <span className="text-[10px] font-mono text-muted-text">• 51 Rows Found</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {webhookUrl ? (
+                        <span className="font-mono text-[10px] text-emerald-400 font-bold flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Two-Way Sheet Sync Active (Read &amp; Write)
+                        </span>
+                      ) : (
+                        <span className="font-mono text-[10px] text-status-ochre font-bold flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5" /> Read-Only Mode (Write Webhook Not Connected Yet)
+                        </span>
+                      )}
+                      <span className="text-[10px] font-mono text-muted-text">• {leads.length} CRM Leads</span>
                     </div>
 
                     <h3 className="font-serif font-bold text-lg text-ink truncate">

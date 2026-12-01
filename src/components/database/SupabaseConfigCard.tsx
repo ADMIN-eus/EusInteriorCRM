@@ -33,7 +33,7 @@ import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useQuotationStore } from '@/store/useQuotationStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { exportFullDatabaseDump } from '@/services/db';
-import { restoreCompleteBackup } from '@/services/dataSyncService';
+import { restoreCompleteBackup, hydrateStoresFromDatabase } from '@/services/dataSyncService';
 
 export function SupabaseConfigCard() {
   const currentConfig = getSupabaseConfig();
@@ -173,11 +173,11 @@ export function SupabaseConfigCard() {
     setIsPulling(true);
     try {
       const remoteLeads = await fetchLeadsFromSupabase();
+      await hydrateStoresFromDatabase();
       if (remoteLeads.length > 0) {
-        importSheetLeads(remoteLeads, { replace: true });
-        toast.success(`Pulled ${remoteLeads.length} leads from Supabase Cloud DB!`);
+        toast.success(`Synced ${remoteLeads.length} leads & all cloud tables from Supabase DB!`);
       } else {
-        toast.info('No leads found in Supabase leads table yet. Click "Push Local Data" to upload your current pipeline.');
+        toast.info('Supabase tables are currently empty. Any local leads were backed up automatically.');
       }
     } catch (err: any) {
       toast.error(`Pull error: ${err.message}`);

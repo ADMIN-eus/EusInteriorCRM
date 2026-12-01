@@ -4,6 +4,7 @@ import { Project, ProjectMilestone, PaymentScheduleItem, SiteUpdate, DailyWorkLo
 import { SEED_PROJECTS } from '@/data/seed';
 import { formatISO } from 'date-fns';
 import { saveProjectToDb } from '@/services/db';
+import { pushProjectToSupabase } from '@/services/supabaseService';
 import { auditLog } from '@/store/useAuditStore';
 
 interface ProjectState {
@@ -29,6 +30,7 @@ export const useProjectStore = create<ProjectState>()(
           projects: [project, ...state.projects],
         }));
         saveProjectToDb(project).catch(() => {});
+        pushProjectToSupabase(project).catch(() => {});
       },
 
       getProjectById: (id) => {
@@ -62,6 +64,7 @@ export const useProjectStore = create<ProjectState>()(
               status: progressPercent === 100 ? ('completed' as const) : progressPercent >= 80 ? ('handover_ready' as const) : ('execution' as const),
             };
             saveProjectToDb(updatedProject).catch(() => {});
+            pushProjectToSupabase(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));
@@ -92,6 +95,7 @@ export const useProjectStore = create<ProjectState>()(
               totalPaid,
             };
             saveProjectToDb(updatedProject).catch(() => {});
+            pushProjectToSupabase(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));
@@ -108,6 +112,7 @@ export const useProjectStore = create<ProjectState>()(
               ),
             };
             saveProjectToDb(updatedProject).catch(() => {});
+            pushProjectToSupabase(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));
@@ -126,6 +131,7 @@ export const useProjectStore = create<ProjectState>()(
               siteUpdates: [newUpdate, ...p.siteUpdates],
             };
             saveProjectToDb(updatedProject).catch(() => {});
+            pushProjectToSupabase(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));
@@ -147,6 +153,7 @@ export const useProjectStore = create<ProjectState>()(
               dailyWorkLogs: [newDailyLog, ...(p.dailyWorkLogs || [])],
             };
             saveProjectToDb(updatedProject).catch(() => {});
+            pushProjectToSupabase(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));
@@ -166,9 +173,9 @@ export const useProjectStore = create<ProjectState>()(
     }),
     {
       name: 'eus_project_storage',
-      version: 4,
+      version: 5,
       migrate: (persistedState: any, version: number) => {
-        if (!persistedState || version < 4 || !persistedState.projects || persistedState.projects.some((p: any) => p.leadId?.startsWith('lead-'))) {
+        if (!persistedState || version < 4 || !Array.isArray(persistedState.projects)) {
           return {
             ...persistedState,
             projects: [],

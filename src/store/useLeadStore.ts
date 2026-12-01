@@ -11,9 +11,11 @@ import {
 } from '@/services/googleSheetService';
 import {
   pushLeadToSupabase,
+  pushLeadToSupabaseDetailed,
   deleteLeadFromSupabase,
   pushActivityToSupabase,
 } from '@/services/supabaseService';
+import { toast } from 'sonner';
 import {
   saveLeadToDb,
   saveLeadsToDb,
@@ -66,7 +68,11 @@ interface LeadState {
     actor: { id: string; name: string },
     stageData?: Record<string, any>
   ) => void;
-  addActivity: (leadId: string, activity: Omit<Activity, 'id' | 'leadId' | 'timestamp'>) => void;
+  addActivity: (
+    leadId: string,
+    activity: Omit<Activity, 'id' | 'leadId' | 'timestamp'>,
+    options?: { skipCloudSync?: boolean }
+  ) => void;
   getActivitiesForLead: (leadId: string) => Activity[];
   syncWithGoogleSheet: (sheetId?: string) => Promise<GoogleSheetSyncResult>;
   importSheetLeads: (newLeads: Lead[], options?: { replace?: boolean }) => void;
@@ -108,14 +114,19 @@ export const useLeadStore = create<LeadState>()(
       },
 
       addLead: (newLeadData) => {
-        const nextNumber = get().leads.length + 2401;
+        const existingMaxNum = get().leads.reduce((max, l) => {
+          const match = l.leadCode?.match(/^EUS-(\d+)/);
+          const num = match ? parseInt(match[1], 10) : 0;
+          return num > max ? num : max;
+        }, 2400);
+        const nextNumber = existingMaxNum + 1;
         const leadCode = `EUS-${nextNumber}`;
         const now = formatISO(new Date());
         const phase = getPhaseForStage(newLeadData.stage);
 
         const newLead: Lead = {
           ...newLeadData,
-          id: `lead-${Date.now()}`,
+          id: `lead-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           leadCode,
           phase,
           createdAt: now,
@@ -127,13 +138,17 @@ export const useLeadStore = create<LeadState>()(
           leads: [newLead, ...state.leads],
         }));
 
-        // Log creation activity
-        get().addActivity(newLead.id, {
-          type: 'note',
-          userId: newLeadData.assignedTo,
-          userName: 'System',
-          remark: `Lead created from ${newLead.source} with budget ₹${(newLead.budget / 100000).toFixed(1)}L.`,
-        });
+        // Log creation activity locally first (wait for lead row in Supabase before pushing activity FK)
+        get().addActivity(
+          newLead.id,
+          {
+            type: 'note',
+            userId: newLeadData.assignedTo,
+            userName: 'System',
+            remark: `Lead created from ${newLead.source} with budget ₹${(newLead.budget / 100000).toFixed(1)}L.`,
+          },
+          { skipCloudSync: true }
+        );
 
         // Background dispatch to Google Sheet Webhook if active
         pushUpdateToGoogleSheet({
@@ -177,13 +192,27 @@ export const useLeadStore = create<LeadState>()(
           },
         });
 
-        // Background dispatch to Supabase Cloud DB
-        pushLeadToSupabase(newLead)
-          .then((success) => {
-            if (success) {
-              console.log(`[useLeadStore] Lead ${newLead.leadCode} successfully synced to Supabase.`);
-            } else {
-              console.warn(`[useLeadStore] Lead ${newLead.leadCode} could not sync to Supabase.`);
+        // Push parent lead to Supabase FIRST, then push its activities (prevents FK violation)
+        pushLeadToSupabaseDetailed(newLead)
+          .then(async (res) => {
+            if (res.success) {
+              if (res.resolvedLeadCode) {
+                set((state) => ({
+                  leads: state.leads.map((l) =>
+                    l.id === newLead.id ? { ...l, leadCode: res.resolvedLeadCode! } : l
+                  ),
+                }));
+                const updated = get().leads.find((l) => l.id === newLead.id);
+                if (updated) saveLeadToDb(updated).catch(() => {});
+              }
+              const leadActs = get().activities.filter((a) => a.leadId === newLead.id);
+              for (const act of leadActs) {
+                await pushActivityToSupabase(act).catch(() => {});
+              }
+            } else if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+              toast.error('Supabase Cloud Save Issue', {
+                description: res.error || 'Lead saved locally, but could not sync to Supabase right now.',
+              });
             }
           })
           .catch((err) => {
@@ -396,7 +425,7 @@ export const useLeadStore = create<LeadState>()(
         }
       },
 
-      addActivity: (leadId, activityData) => {
+      addActivity: (leadId, activityData, options) => {
         const newActivity: Activity = {
           ...activityData,
           id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -414,7 +443,16 @@ export const useLeadStore = create<LeadState>()(
         }));
 
         saveActivityToDb(newActivity).catch(() => {});
-        pushActivityToSupabase(newActivity).catch(() => {});
+        if (!options?.skipCloudSync) {
+          const parentLead = get().leads.find((l) => l.id === leadId);
+          pushActivityToSupabase(newActivity).then((ok) => {
+            if (!ok && parentLead) {
+              pushLeadToSupabase(parentLead).then((leadOk) => {
+                if (leadOk) pushActivityToSupabase(newActivity).catch(() => {});
+              }).catch(() => {});
+            }
+          }).catch(() => {});
+        }
       },
 
       getActivitiesForLead: (leadId: string) => {
@@ -423,24 +461,21 @@ export const useLeadStore = create<LeadState>()(
 
       importSheetLeads: (newLeads, options = { replace: false }) => {
         set((state) => {
-          const cleanExisting = state.leads.filter((l) => !l.id.startsWith('lead-'));
           if (options.replace) {
-            const finalLeads = newLeads.filter((l) => !l.id.startsWith('lead-'));
-            saveLeadsToDb(finalLeads).catch(() => {});
-            return { leads: finalLeads };
+            saveLeadsToDb(newLeads).catch(() => {});
+            return { leads: newLeads };
           }
-          const existingIds = new Set(cleanExisting.map((l) => l.id));
+          const existingIds = new Set(state.leads.map((l) => l.id));
           const existingPhones = new Set(
-            cleanExisting.map((l) => l.phone.replace(/[^0-9]/g, '').slice(-10)).filter(Boolean)
+            state.leads.map((l) => l.phone.replace(/[^0-9]/g, '').slice(-10)).filter(Boolean)
           );
 
           const toAdd = newLeads.filter((l) => {
-            if (l.id.startsWith('lead-')) return false;
             const p = l.phone.replace(/[^0-9]/g, '').slice(-10);
             return !existingIds.has(l.id) && (!p || !existingPhones.has(p));
           });
 
-          const combined = [...toAdd, ...cleanExisting];
+          const combined = [...toAdd, ...state.leads];
           saveLeadsToDb(combined).catch(() => {});
           return {
             leads: combined,
@@ -454,8 +489,8 @@ export const useLeadStore = create<LeadState>()(
           const result = await fetchGoogleSheetLive(sheetId);
           if (result.success) {
             if (result.leads.length > 0) {
-              get().importSheetLeads(result.leads, { replace: true });
-              useFollowUpStore.getState().importFollowUps(result.followUps, { replace: true });
+              get().importSheetLeads(result.leads, { replace: false });
+              useFollowUpStore.getState().importFollowUps(result.followUps, { replace: false });
             }
             auditLog({
               action: 'sync',

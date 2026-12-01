@@ -240,6 +240,25 @@ export function QuickAddModal() {
           </div>
         </div>
 
+        {/* Google Sheet Sync Notice if Write Webhook not set */}
+        {!isGoogleSheetWebhookConfigured() && (
+          <div className="mx-4 sm:mx-6 mt-3 p-2.5 rounded-input bg-gold/10 border border-gold/30 flex items-center justify-between gap-2 shrink-0">
+            <p className="text-[11px] text-muted-text leading-snug">
+              <strong className="text-gold">Cloud DB Active:</strong> Saves to Supabase. Connect Google Sheet Webhook to auto-append rows to your Sheet.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickAddModalOpen(false);
+                useUiStore.getState().setGoogleSheetModalOpen(true);
+              }}
+              className="px-2.5 py-1 rounded bg-gold text-ink text-[10px] font-bold shrink-0 whitespace-nowrap"
+            >
+              Connect Sheet
+            </button>
+          </div>
+        )}
+
         {/* Duplicate Warning */}
         {duplicate && (
           <div className="mx-4 sm:mx-6 mt-3 p-3 rounded-input bg-status-ochre/15 border border-status-ochre/30 flex items-start gap-2.5 shrink-0">

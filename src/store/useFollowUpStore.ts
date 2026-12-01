@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware';
 import { FollowUp, FollowUpStatus, StageId } from '@/types';
 import { SEED_FOLLOWUPS } from '@/data/seed';
 import { formatISO } from 'date-fns';
-import { pushFollowUpToSupabase } from '@/services/supabaseService';
+import { pushFollowUpToSupabase, deleteFollowUpFromSupabase, pushLeadToSupabase } from '@/services/supabaseService';
 import {
   saveFollowUpToDb,
   saveFollowUpsToDb,
@@ -66,7 +66,16 @@ export const useFollowUpStore = create<FollowUpState>()(
           followUps: [newFu, ...state.followUps],
         }));
         saveFollowUpToDb(newFu).catch(() => {});
-        pushFollowUpToSupabase(newFu).catch(() => {});
+        const parentLead = useLeadStore.getState().getLeadById(data.leadId);
+        pushFollowUpToSupabase(newFu)
+          .then((ok) => {
+            if (!ok && parentLead) {
+              pushLeadToSupabase(parentLead).then((leadOk) => {
+                if (leadOk) pushFollowUpToSupabase(newFu).catch(() => {});
+              }).catch(() => {});
+            }
+          })
+          .catch(() => {});
 
         // Background sync to Google Sheet / Excel
         const lead = useLeadStore.getState().getLeadById(data.leadId);
@@ -241,6 +250,7 @@ export const useFollowUpStore = create<FollowUpState>()(
           followUps: state.followUps.filter((f) => f.id !== id),
         }));
         deleteFollowUpFromDb(id).catch(() => {});
+        deleteFollowUpFromSupabase(id).catch(() => {});
       },
 
       getFollowUpsForLead: (leadId) => {
@@ -261,20 +271,13 @@ export const useFollowUpStore = create<FollowUpState>()(
 
       importFollowUps: (newFollowUps, options = { replace: false }) => {
         set((state) => {
-          // Keep locally-created follow-ups (fu- prefix) that are done/rescheduled (they have tracking data)
-          const localCompleted = state.followUps.filter(
-            (f) => f.id.startsWith('fu-') && (f.status === 'done' || f.outcomeSummary)
-          );
-          const cleanExisting = state.followUps.filter((f) => !f.id.startsWith('fu-') && !f.leadId.startsWith('lead-'));
           if (options.replace) {
-            const sheetFollowUps = newFollowUps.filter((f) => !f.id.startsWith('fu-') && !f.leadId.startsWith('lead-'));
-            const finalFus = [...localCompleted, ...sheetFollowUps];
-            saveFollowUpsToDb(finalFus).catch(() => {});
-            return { followUps: finalFus };
+            saveFollowUpsToDb(newFollowUps).catch(() => {});
+            return { followUps: newFollowUps };
           }
-          const existingIds = new Set(cleanExisting.map((f) => f.id));
-          const toAdd = newFollowUps.filter((f) => !existingIds.has(f.id) && !f.id.startsWith('fu-') && !f.leadId.startsWith('lead-'));
-          const combined = [...localCompleted, ...toAdd, ...cleanExisting];
+          const existingIds = new Set(state.followUps.map((f) => f.id));
+          const toAdd = newFollowUps.filter((f) => !existingIds.has(f.id));
+          const combined = [...toAdd, ...state.followUps];
           saveFollowUpsToDb(combined).catch(() => {});
           return { followUps: combined };
         });
