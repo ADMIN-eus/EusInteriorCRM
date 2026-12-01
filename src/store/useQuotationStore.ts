@@ -4,6 +4,7 @@ import { Quotation, QuotationStatus } from '@/types';
 import { SEED_QUOTATIONS } from '@/data/seed';
 import { formatISO } from 'date-fns';
 import { pushQuotationToSupabase } from '@/services/supabaseService';
+import { pushQuotationToMongo } from '@/services/mongoService';
 import { saveQuotationToDb } from '@/services/db';
 import { auditLog } from '@/store/useAuditStore';
 
@@ -35,6 +36,7 @@ export const useQuotationStore = create<QuotationState>()(
         }));
         saveQuotationToDb(newQuote).catch(() => {});
         pushQuotationToSupabase(newQuote).catch(() => {});
+        pushQuotationToMongo(newQuote).catch(() => {});
 
         auditLog({
           action: 'create',
@@ -57,6 +59,7 @@ export const useQuotationStore = create<QuotationState>()(
         if (updated) {
           saveQuotationToDb(updated).catch(() => {});
           pushQuotationToSupabase(updated).catch(() => {});
+          pushQuotationToMongo(updated).catch(() => {});
         }
       },
 
@@ -68,6 +71,7 @@ export const useQuotationStore = create<QuotationState>()(
         if (updated) {
           saveQuotationToDb(updated).catch(() => {});
           pushQuotationToSupabase(updated).catch(() => {});
+          pushQuotationToMongo(updated).catch(() => {});
         }
       },
 
@@ -88,6 +92,7 @@ export const useQuotationStore = create<QuotationState>()(
         if (updated) {
           saveQuotationToDb(updated).catch(() => {});
           pushQuotationToSupabase(updated).catch(() => {});
+          pushQuotationToMongo(updated).catch(() => {});
         }
       },
 
@@ -107,6 +112,7 @@ export const useQuotationStore = create<QuotationState>()(
         if (updated) {
           saveQuotationToDb(updated).catch(() => {});
           pushQuotationToSupabase(updated).catch(() => {});
+          pushQuotationToMongo(updated).catch(() => {});
         }
       },
 

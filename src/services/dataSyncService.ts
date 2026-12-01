@@ -42,6 +42,13 @@ import {
   saveGoogleSheetWebhookToSupabase,
 } from '@/services/supabaseService';
 import {
+  pullAllFromMongo,
+  pushAllToMongo,
+  fetchUsersFromMongo,
+  pushAllUsersToMongo,
+  saveWebhookUrlToMongo,
+} from '@/services/mongoService';
+import {
   fetchGoogleSheetLive,
   pushUpdateToGoogleSheet,
   getGoogleSheetWebhookUrl,
@@ -50,7 +57,7 @@ import {
 import { Lead, FollowUp, Project, Activity, Quotation, AuditLog, User } from '@/types';
 
 /**
- * Bidirectional sync for studio Users across IndexedDB, Zustand AuthStore, and Supabase DB.
+ * Bidirectional sync for studio Users across IndexedDB, Zustand AuthStore, MongoDB, and Supabase DB.
  * Safe to call on /login before authentication so team accounts created on other devices can sign in.
  */
 export async function syncUsersWithDatabase(): Promise<void> {
@@ -66,7 +73,22 @@ export async function syncUsersWithDatabase(): Promise<void> {
 
     let allUsers = Array.from(mergedMap.values());
 
-    // 2. Sync with Supabase Cloud public.users if configured
+    // 2. Sync with MongoDB Atlas /api/mongo
+    try {
+      const mongoUsers = await fetchUsersFromMongo();
+      const mongoIds = new Set(mongoUsers.map((u) => u.id));
+      const missingInMongo = allUsers.filter((u) => !mongoIds.has(u.id));
+      if (missingInMongo.length > 0) {
+        await pushAllUsersToMongo(missingInMongo).catch(() => false);
+      }
+      mongoUsers.forEach((mu) => {
+        const existing = mergedMap.get(mu.id);
+        mergedMap.set(mu.id, existing ? { ...existing, ...mu } : mu);
+      });
+      allUsers = Array.from(mergedMap.values());
+    } catch {}
+
+    // 3. Sync with Supabase Cloud public.users if configured
     if (getSupabaseConfig().isConfigured) {
       try {
         const remoteUsers = await fetchUsersFromSupabase();
@@ -77,7 +99,6 @@ export async function syncUsersWithDatabase(): Promise<void> {
           await pushAllUsersToSupabase(localOnlyUsers).catch(() => {});
         }
 
-        // Merge remote users into local (preserve username/password if remote lacked _auth)
         remoteUsers.forEach((ru) => {
           const existing = mergedMap.get(ru.id);
           if (existing) {
@@ -326,6 +347,117 @@ export async function hydrateStoresFromDatabase(): Promise<void> {
       }
     }
 
+    // 7.5 Full Bidirectional MongoDB Sync (Primary Cloud Store: Users, Leads, Activities, Follow-ups, Quotations, Execution Projects, Audit Logs)
+    try {
+      const mongoData = await pullAllFromMongo();
+      if (mongoData) {
+        // Sync Google Sheet Webhook URL from MongoDB app_settings if missing locally
+        const localWebhook = getGoogleSheetWebhookUrl();
+        const remoteWebhookDoc = (mongoData.app_settings || []).find((s) => s.id === 'google_sheet_webhook');
+        const remoteWebhook = remoteWebhookDoc?.googleSheetWebhookUrl || '';
+        if (!localWebhook && remoteWebhook && typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(WEBHOOK_STORAGE_KEY, remoteWebhook);
+          } catch {}
+        } else if (localWebhook && !remoteWebhook) {
+          await saveWebhookUrlToMongo(localWebhook).catch(() => {});
+        }
+
+        // Merge Users
+        if (mongoData.users?.length) {
+          const mapU = new Map<string, User>();
+          useAuthStore.getState().users.forEach((u) => mapU.set(u.id, u));
+          mongoData.users.forEach((u) => {
+            const ex = mapU.get(u.id);
+            mapU.set(u.id, ex ? { ...ex, ...u } : u);
+          });
+          const mergedUsers = Array.from(mapU.values());
+          useAuthStore.setState({ users: mergedUsers });
+          await saveUsersToDb(mergedUsers);
+        }
+
+        // Merge Leads
+        if (mongoData.leads?.length) {
+          const mapL = new Map<string, Lead>();
+          useLeadStore.getState().leads.forEach((l) => mapL.set(l.id, l));
+          mongoData.leads.forEach((rl) => {
+            const ex = mapL.get(rl.id);
+            if (!ex || new Date(rl.updatedAt || 0).getTime() >= new Date(ex.updatedAt || 0).getTime()) {
+              mapL.set(rl.id, rl);
+            }
+          });
+          const mergedLeads = Array.from(mapL.values());
+          useLeadStore.setState({ leads: mergedLeads });
+          await saveLeadsToDb(mergedLeads);
+        }
+
+        // Merge Activities
+        if (mongoData.activities?.length) {
+          const mapA = new Map<string, Activity>();
+          useLeadStore.getState().activities.forEach((a) => mapA.set(a.id, a));
+          mongoData.activities.forEach((a) => mapA.set(a.id, a));
+          const mergedActs = Array.from(mapA.values());
+          useLeadStore.setState({ activities: mergedActs });
+          await saveActivitiesToDb(mergedActs);
+        }
+
+        // Merge Follow-ups
+        if (mongoData.follow_ups?.length) {
+          const mapF = new Map<string, FollowUp>();
+          useFollowUpStore.getState().followUps.forEach((f) => mapF.set(f.id, f));
+          mongoData.follow_ups.forEach((f) => mapF.set(f.id, f));
+          const mergedFu = Array.from(mapF.values());
+          useFollowUpStore.setState({ followUps: mergedFu });
+          await saveFollowUpsToDb(mergedFu);
+        }
+
+        // Merge Quotations
+        if (mongoData.quotations?.length) {
+          const mapQ = new Map<string, Quotation>();
+          useQuotationStore.getState().quotations.forEach((q) => mapQ.set(q.id, q));
+          mongoData.quotations.forEach((q) => mapQ.set(q.id, q));
+          const mergedQuotes = Array.from(mapQ.values());
+          useQuotationStore.setState({ quotations: mergedQuotes });
+          await saveQuotationsToDb(mergedQuotes);
+        }
+
+        // Merge Execution Projects
+        if (mongoData.projects?.length) {
+          const mapP = new Map<string, Project>();
+          useProjectStore.getState().projects.forEach((p) => mapP.set(p.id, p));
+          mongoData.projects.forEach((p) => mapP.set(p.id, p));
+          const mergedProjs = Array.from(mapP.values());
+          useProjectStore.setState({ projects: mergedProjs });
+          await saveProjectsToDb(mergedProjs);
+        }
+
+        // Merge Audit Logs
+        if (mongoData.audit_logs?.length) {
+          const mapLog = new Map<string, AuditLog>();
+          useAuditStore.getState().logs.forEach((l) => mapLog.set(l.id, l));
+          mongoData.audit_logs.forEach((l) => mapLog.set(l.id, l));
+          const mergedLogs = Array.from(mapLog.values())
+            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+            .slice(0, 1000);
+          useAuditStore.setState({ logs: mergedLogs });
+          await saveAuditLogsToDb(mergedLogs);
+        }
+
+        // Push any local-only items back up to MongoDB so both devices & MongoDB stay 100% synced
+        await pushAllToMongo({
+          users: useAuthStore.getState().users,
+          leads: useLeadStore.getState().leads,
+          activities: useLeadStore.getState().activities,
+          follow_ups: useFollowUpStore.getState().followUps,
+          quotations: useQuotationStore.getState().quotations,
+          projects: useProjectStore.getState().projects,
+          audit_logs: useAuditStore.getState().logs,
+        }).catch(() => {});
+      }
+    } catch (mongoErr) {
+      console.warn('MongoDB auto-sync bypassed:', mongoErr);
+    }
+
     // 8. Live Google Sheet Auto-Sync (Loads shared leads from connected Google Sheet on any device)
     try {
       const sheetData = await fetchGoogleSheetLive();
@@ -394,6 +526,17 @@ export async function restoreCompleteBackup(dump: DatabaseDump): Promise<{
     useAuthStore.setState({ users: dump.users });
     await pushAllUsersToSupabase(dump.users).catch(() => {});
   }
+
+  // Also sync restored backup up to MongoDB Cloud immediately
+  await pushAllToMongo({
+    users: useAuthStore.getState().users,
+    leads: useLeadStore.getState().leads,
+    activities: useLeadStore.getState().activities,
+    follow_ups: useFollowUpStore.getState().followUps,
+    quotations: useQuotationStore.getState().quotations,
+    projects: useProjectStore.getState().projects,
+    audit_logs: useAuditStore.getState().logs,
+  }).catch(() => {});
 
   auditLog({
     action: 'sync',

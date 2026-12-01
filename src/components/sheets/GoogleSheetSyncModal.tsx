@@ -17,6 +17,7 @@ import {
   verifyGoogleSheetWebhook,
 } from '@/services/googleSheetService';
 import { saveGoogleSheetWebhookToSupabase } from '@/services/supabaseService';
+import { saveWebhookUrlToMongo } from '@/services/mongoService';
 import { exportLeadsToExcel } from '@/services/excelService';
 import { syncAllLeadsToGoogleSheetWebhook } from '@/services/dataSyncService';
 import { usePermission } from '@/hooks/usePermission';
@@ -168,7 +169,10 @@ export function GoogleSheetSyncModal({ isOpen, onClose }: GoogleSheetSyncModalPr
     }
 
     localStorage.setItem(WEBHOOK_STORAGE_KEY, cleaned);
-    await saveGoogleSheetWebhookToSupabase(cleaned).catch(() => {});
+    await Promise.allSettled([
+      saveGoogleSheetWebhookToSupabase(cleaned),
+      saveWebhookUrlToMongo(cleaned),
+    ]);
 
     if (cleaned) {
       toast.success('Webhook URL saved & synced across all devices! Verifying live...');

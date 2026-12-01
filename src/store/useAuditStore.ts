@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { AuditLog, AuditAction, AuditCategory, AuditSeverity } from '@/types';
 import { useAuthStore } from './useAuthStore';
 import { saveAuditLogToDb, getAllAuditLogsFromDb, clearAllAuditLogsFromDb } from '@/services/db';
+import { pushAuditLogToMongo, clearAuditLogsInMongo } from '@/services/mongoService';
 
 export interface AuditEventInput {
   action: AuditAction;
@@ -114,8 +115,9 @@ export const useAuditStore = create<AuditState>()(
           logs: [newLog, ...state.logs].slice(0, 1000),
         }));
 
-        // Persist to IndexedDB
+        // Persist to IndexedDB & MongoDB
         saveAuditLogToDb(newLog).catch(() => {});
+        pushAuditLogToMongo(newLog).catch(() => {});
 
         return newLog;
       },
@@ -123,6 +125,7 @@ export const useAuditStore = create<AuditState>()(
       clearLogs: () => {
         set({ logs: [] });
         clearAllAuditLogsFromDb().catch(() => {});
+        clearAuditLogsInMongo().catch(() => {});
       },
 
       loadFromDatabase: async () => {

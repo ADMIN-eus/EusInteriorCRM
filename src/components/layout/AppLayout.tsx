@@ -23,9 +23,30 @@ export function AppLayout() {
   // Enforces single-device login per user account (auto-terminates older sessions on concurrent login)
   useSingleSession();
 
-  // Ensure persistent IndexedDB database is initialized and stores hydrated from disk and cloud
+  // Ensure persistent IndexedDB database is initialized and stores continuously auto-sync with MongoDB, Supabase & Google Sheets
   useEffect(() => {
     hydrateStoresFromDatabase().catch(() => {});
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        hydrateStoresFromDatabase().catch(() => {});
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        hydrateStoresFromDatabase().catch(() => {});
+      }
+    }, 30000);
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
   }, []);
 
   const { googleSheetModalOpen, setGoogleSheetModalOpen } = useUiStore();

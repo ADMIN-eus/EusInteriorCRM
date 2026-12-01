@@ -15,6 +15,13 @@ import {
   deleteLeadFromSupabase,
   pushActivityToSupabase,
 } from '@/services/supabaseService';
+import {
+  pushLeadToMongo,
+  deleteLeadFromMongo,
+  deleteLeadsFromMongo,
+  clearLeadsInMongo,
+  pushActivityToMongo,
+} from '@/services/mongoService';
 import { toast } from 'sonner';
 import {
   saveLeadToDb,
@@ -171,8 +178,12 @@ export const useLeadStore = create<LeadState>()(
           summary: newLead.requirementsNotes,
         }).catch(() => {});
 
-        // Save immediately to persistent IndexedDB database
+        // Save immediately to persistent IndexedDB database & MongoDB Cloud
         saveLeadToDb(newLead).catch(() => {});
+        pushLeadToMongo(newLead).catch(() => {});
+        get().activities
+          .filter((a) => a.leadId === newLead.id)
+          .forEach((act) => pushActivityToMongo(act).catch(() => {}));
 
         // Audit Trail: Record lead creation for Admin
         auditLog({
@@ -269,6 +280,7 @@ export const useLeadStore = create<LeadState>()(
           }).catch(() => {});
 
           pushLeadToSupabase(targetLead).catch(() => {});
+          pushLeadToMongo(targetLead).catch(() => {});
         }
       },
 
@@ -293,6 +305,7 @@ export const useLeadStore = create<LeadState>()(
         }));
         deleteLeadFromDb(id).catch(() => {});
         deleteLeadFromSupabase(id).catch(() => {});
+        deleteLeadFromMongo(id).catch(() => {});
       },
 
       deleteLeads: (ids: string[]) => {
@@ -313,6 +326,7 @@ export const useLeadStore = create<LeadState>()(
         }));
         deleteLeadsFromDb(ids).catch(() => {});
         ids.forEach((id) => deleteLeadFromSupabase(id).catch(() => {}));
+        deleteLeadsFromMongo(ids).catch(() => {});
       },
 
       clearAllLeads: () => {
@@ -335,6 +349,7 @@ export const useLeadStore = create<LeadState>()(
         clearAllLeadsFromDb().catch(() => {});
         clearAllActivitiesFromDb().catch(() => {});
         currentLeads.forEach((l) => deleteLeadFromSupabase(l.id).catch(() => {}));
+        clearLeadsInMongo().catch(() => {});
       },
 
       changeLeadStage: (id, newStage, actor, stageData) => {
@@ -422,6 +437,7 @@ export const useLeadStore = create<LeadState>()(
         if (updatedLead) {
           saveLeadToDb(updatedLead).catch(() => {});
           pushLeadToSupabase(updatedLead).catch(() => {});
+          pushLeadToMongo(updatedLead).catch(() => {});
         }
       },
 
@@ -444,6 +460,7 @@ export const useLeadStore = create<LeadState>()(
 
         saveActivityToDb(newActivity).catch(() => {});
         if (!options?.skipCloudSync) {
+          pushActivityToMongo(newActivity).catch(() => {});
           const parentLead = get().leads.find((l) => l.id === leadId);
           pushActivityToSupabase(newActivity).then((ok) => {
             if (!ok && parentLead) {

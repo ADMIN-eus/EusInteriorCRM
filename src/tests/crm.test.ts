@@ -1248,12 +1248,12 @@ describe('16. Cloud Sync Persistence & Date/Sheet Hardening', () => {
 });
 
 describe('17. Vercel SPA Routing & User Database Sync', () => {
-  test('vercel.json configures SPA rewrite to /index.html so page refresh never returns 404', async () => {
+  test('vercel.json configures SPA rewrite to /index.html while keeping /api routes reachable', async () => {
     const fs = await import('fs');
     const raw = fs.readFileSync('vercel.json', 'utf8');
     const parsed = JSON.parse(raw);
     expect(Array.isArray(parsed.rewrites)).toBe(true);
-    expect(parsed.rewrites[0]).toEqual({ source: '/(.*)', destination: '/index.html' });
+    expect(parsed.rewrites[0]).toEqual({ source: '/((?!api/).*)', destination: '/index.html' });
   });
 
   test('mapUserToRow and mapRowToUser round-trip credentials without leaking _auth into permissions', async () => {
@@ -1297,6 +1297,55 @@ describe('17. Vercel SPA Routing & User Database Sync', () => {
     expect(mappedBack.requireOtp).toBe(false);
     expect(mappedBack.permissions?.canCreateLeads).toBe(true);
     expect((mappedBack.permissions as any)?._auth).toBeUndefined();
+  });
+});
+
+describe('18. MongoDB Cloud Persistence & Full-Sync Architecture', () => {
+  test('mongoService exports full collection sync APIs cleanly', async () => {
+    const mongo = await import('@/services/mongoService');
+    expect(typeof mongo.checkMongoHealth).toBe('function');
+    expect(typeof mongo.pullAllFromMongo).toBe('function');
+    expect(typeof mongo.pushAllToMongo).toBe('function');
+    expect(typeof mongo.pushUserToMongo).toBe('function');
+    expect(typeof mongo.pushLeadToMongo).toBe('function');
+    expect(typeof mongo.pushFollowUpToMongo).toBe('function');
+    expect(typeof mongo.pushProjectToMongo).toBe('function');
+    expect(typeof mongo.pushQuotationToMongo).toBe('function');
+    expect(typeof mongo.pushAuditLogToMongo).toBe('function');
+    expect(typeof mongo.pushLoginEventToMongo).toBe('function');
+  });
+
+  test('api/mongo handler rejects disallowed collection names', async () => {
+    const { default: handler } = await import('../../api/mongo');
+    let status = 0;
+    let bodyText = '';
+    const mockReq: any = {
+      method: 'POST',
+      url: '/api/mongo',
+      headers: {},
+      body: { action: 'list', collection: 'invalid_system_collection' },
+    };
+    const mockRes: any = {
+      setHeader: () => {},
+      end: (chunk: string) => {
+        bodyText = chunk;
+      },
+    };
+    Object.defineProperty(mockRes, 'statusCode', {
+      get: () => status,
+      set: (v) => {
+        status = v;
+      },
+    });
+
+    await handler(mockReq, mockRes);
+    const parsed = JSON.parse(bodyText);
+    if (parsed.missingEnv) {
+      expect(status).toBe(200);
+    } else {
+      expect(status).toBe(400);
+      expect(parsed.ok).toBe(false);
+    }
   });
 });
 

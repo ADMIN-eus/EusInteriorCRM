@@ -5,6 +5,12 @@ import { SEED_USERS } from '@/data/seed';
 import { auditLog } from '@/store/useAuditStore';
 import { saveUserToDb, saveUsersToDb, deleteUserFromDb } from '@/services/db';
 import { pushUserToSupabase, pushAllUsersToSupabase, deleteUserFromSupabase } from '@/services/supabaseService';
+import {
+  pushUserToMongo,
+  pushAllUsersToMongo,
+  deleteUserFromMongo,
+  pushLoginEventToMongo,
+} from '@/services/mongoService';
 
 export interface ActiveOtpState {
   code: string;
@@ -198,11 +204,27 @@ export const useAuthStore = create<AuthState>()(
           actorRole: user.role,
           metadata: { sessionId, role: user.role, email: user.email },
         });
+
+        saveUserToDb(updatedUser).catch(() => {});
+        pushUserToSupabase(updatedUser).catch(() => {});
+        pushUserToMongo(updatedUser).catch(() => {});
+        pushLoginEventToMongo({
+          id: `login-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          eventType: 'login_success',
+          userId: user.id,
+          userName: user.name,
+          usernameOrIdentifier: user.username || user.email,
+          role: user.role,
+          sessionId,
+          userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+          timestamp: new Date().toISOString(),
+          details: 'Successful sign-in',
+        }).catch(() => {});
       },
 
       logout: () => {
         const user = get().currentUser;
-        if (user) {
+        if (user && user.id !== 'guest') {
           auditLog({
             action: 'auth',
             category: 'auth',
@@ -213,6 +235,18 @@ export const useAuthStore = create<AuthState>()(
             actorName: user.name,
             actorRole: user.role,
           });
+          pushLoginEventToMongo({
+            id: `logout-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            eventType: 'logout',
+            userId: user.id,
+            userName: user.name,
+            usernameOrIdentifier: user.username || user.email,
+            role: user.role,
+            sessionId: get().activeSessionId || undefined,
+            userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+            timestamp: new Date().toISOString(),
+            details: 'Manual logout',
+          }).catch(() => {});
         }
 
         try {
@@ -410,6 +444,15 @@ export const useAuthStore = create<AuthState>()(
               metadata: { failedAttempts: newFailed, lockoutDurationMs: lockoutDuration },
             });
 
+            pushLoginEventToMongo({
+              id: `lockout-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              eventType: 'lockout_triggered',
+              usernameOrIdentifier: cleanInput,
+              userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+              timestamp: new Date().toISOString(),
+              details: `5 consecutive failed login attempts on ${cleanInput}`,
+            }).catch(() => {});
+
             return {
               success: false,
               error: 'Security Lockout: 5 failed login attempts. Portal locked for 5 minutes.',
@@ -430,6 +473,15 @@ export const useAuthStore = create<AuthState>()(
             actorRole: 'unauthenticated',
             metadata: { identifier: cleanInput, remainingAttempts: remaining },
           });
+
+          pushLoginEventToMongo({
+            id: `fail-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            eventType: 'login_failed',
+            usernameOrIdentifier: cleanInput,
+            userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+            timestamp: new Date().toISOString(),
+            details: `Invalid login attempt (${remaining} remaining)`,
+          }).catch(() => {});
 
           return {
             success: false,
@@ -472,6 +524,7 @@ export const useAuthStore = create<AuthState>()(
         if (updatedUser) {
           saveUserToDb(updatedUser).catch(() => {});
           pushUserToSupabase(updatedUser).catch(() => {});
+          pushUserToMongo(updatedUser).catch(() => {});
         }
       },
 
@@ -505,6 +558,7 @@ export const useAuthStore = create<AuthState>()(
         }));
         saveUserToDb(newUser).catch(() => {});
         pushUserToSupabase(newUser).catch(() => {});
+        pushUserToMongo(newUser).catch(() => {});
         return newUser;
       },
 
@@ -526,6 +580,7 @@ export const useAuthStore = create<AuthState>()(
         if (updatedUser) {
           saveUserToDb(updatedUser).catch(() => {});
           pushUserToSupabase(updatedUser).catch(() => {});
+          pushUserToMongo(updatedUser).catch(() => {});
         }
       },
 
@@ -547,6 +602,7 @@ export const useAuthStore = create<AuthState>()(
         }));
         deleteUserFromDb(id).catch(() => {});
         deleteUserFromSupabase(id).catch(() => {});
+        deleteUserFromMongo(id).catch(() => {});
         return true;
       },
 
@@ -575,6 +631,7 @@ export const useAuthStore = create<AuthState>()(
         if (updatedUser) {
           saveUserToDb(updatedUser).catch(() => {});
           pushUserToSupabase(updatedUser).catch(() => {});
+          pushUserToMongo(updatedUser).catch(() => {});
         }
       },
 
@@ -608,6 +665,7 @@ export const useAuthStore = create<AuthState>()(
         if (updatedUser) {
           saveUserToDb(updatedUser).catch(() => {});
           pushUserToSupabase(updatedUser).catch(() => {});
+          pushUserToMongo(updatedUser).catch(() => {});
         }
       },
 
@@ -615,6 +673,7 @@ export const useAuthStore = create<AuthState>()(
         set({ users: SEED_USERS, currentUser: UNVERIFIED_GUEST, isAuthenticated: false });
         saveUsersToDb(SEED_USERS).catch(() => {});
         pushAllUsersToSupabase(SEED_USERS).catch(() => {});
+        pushAllUsersToMongo(SEED_USERS).catch(() => {});
       },
     }),
     {
