@@ -3,6 +3,8 @@ import { persist } from 'zustand/middleware';
 import { User, UserRole, UserPermissions } from '@/types';
 import { SEED_USERS } from '@/data/seed';
 import { auditLog } from '@/store/useAuditStore';
+import { saveUserToDb, saveUsersToDb, deleteUserFromDb } from '@/services/db';
+import { pushUserToSupabase, pushAllUsersToSupabase, deleteUserFromSupabase } from '@/services/supabaseService';
 
 export interface ActiveOtpState {
   code: string;
@@ -71,6 +73,22 @@ export const UNVERIFIED_GUEST: User = {
   achieved: 0,
 };
 
+function getPersistedUsersList(): User[] {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = localStorage.getItem('eus_auth_storage_v9');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const list = parsed?.state?.users;
+        if (Array.isArray(list) && list.length > 0) {
+          return list;
+        }
+      }
+    }
+  } catch {}
+  return SEED_USERS;
+}
+
 function getInitialSession(): { isAuthenticated: boolean; currentUser: User; activeSessionId: string | null } {
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
@@ -81,7 +99,10 @@ function getInitialSession(): { isAuthenticated: boolean; currentUser: User; act
           // Session max 24 hours
           const isExpired = Date.now() - parsed.timestamp > 24 * 60 * 60 * 1000;
           if (!isExpired) {
-            const user = SEED_USERS.find((u) => u.id === parsed.userId);
+            const usersList = getPersistedUsersList();
+            const user =
+              usersList.find((u) => u.id === parsed.userId) ||
+              SEED_USERS.find((u) => u.id === parsed.userId);
             if (user && user.status !== 'inactive') {
               return {
                 isAuthenticated: true,
@@ -447,6 +468,11 @@ export const useAuthStore = create<AuthState>()(
               : state.currentUser;
           return { users: updatedUsers, currentUser: updatedCurrent };
         });
+        const updatedUser = get().users.find((u) => u.id === userId);
+        if (updatedUser) {
+          saveUserToDb(updatedUser).catch(() => {});
+          pushUserToSupabase(updatedUser).catch(() => {});
+        }
       },
 
       switchRole: (role: UserRole) => {
@@ -477,6 +503,8 @@ export const useAuthStore = create<AuthState>()(
         set((state) => ({
           users: [...state.users, newUser],
         }));
+        saveUserToDb(newUser).catch(() => {});
+        pushUserToSupabase(newUser).catch(() => {});
         return newUser;
       },
 
@@ -494,6 +522,11 @@ export const useAuthStore = create<AuthState>()(
             currentUser: updatedCurrent,
           };
         });
+        const updatedUser = get().users.find((u) => u.id === id);
+        if (updatedUser) {
+          saveUserToDb(updatedUser).catch(() => {});
+          pushUserToSupabase(updatedUser).catch(() => {});
+        }
       },
 
       deleteUser: (id: string) => {
@@ -512,6 +545,8 @@ export const useAuthStore = create<AuthState>()(
           users: s.users.filter((u) => u.id !== id),
           currentUser: newCurrent,
         }));
+        deleteUserFromDb(id).catch(() => {});
+        deleteUserFromSupabase(id).catch(() => {});
         return true;
       },
 
@@ -536,6 +571,11 @@ export const useAuthStore = create<AuthState>()(
               : state.currentUser;
           return { users: updatedUsers, currentUser: updatedCurrent };
         });
+        const updatedUser = get().users.find((u) => u.id === id);
+        if (updatedUser) {
+          saveUserToDb(updatedUser).catch(() => {});
+          pushUserToSupabase(updatedUser).catch(() => {});
+        }
       },
 
       updateUserPermissions: (id: string, permissions: Partial<UserPermissions>) => {
@@ -564,9 +604,18 @@ export const useAuthStore = create<AuthState>()(
               : state.currentUser;
           return { users: updatedUsers, currentUser: updatedCurrent };
         });
+        const updatedUser = get().users.find((u) => u.id === id);
+        if (updatedUser) {
+          saveUserToDb(updatedUser).catch(() => {});
+          pushUserToSupabase(updatedUser).catch(() => {});
+        }
       },
 
-      resetUsers: () => set({ users: SEED_USERS, currentUser: UNVERIFIED_GUEST, isAuthenticated: false }),
+      resetUsers: () => {
+        set({ users: SEED_USERS, currentUser: UNVERIFIED_GUEST, isAuthenticated: false });
+        saveUsersToDb(SEED_USERS).catch(() => {});
+        pushAllUsersToSupabase(SEED_USERS).catch(() => {});
+      },
     }),
     {
       name: 'eus_auth_storage_v9',

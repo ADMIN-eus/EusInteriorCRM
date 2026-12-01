@@ -750,7 +750,140 @@ export async function fetchGoogleSheetWebhookFromSupabase(): Promise<string> {
 }
 
 /**
- * 1-Click Master Push: Uploads all local leads, activities, follow-ups, quotes, and projects to Supabase
+ * Users & Team Management Sync Helpers (Supabase public.users)
+ */
+export function mapUserToRow(user: User): Record<string, any> {
+  const cleanPerms: Record<string, any> = { ...(user.permissions || {}) };
+  cleanPerms._auth = {
+    username: user.username || '',
+    password: user.password || '',
+    requireOtp: user.requireOtp !== undefined ? user.requireOtp : true,
+    lastLoginAt: user.lastLoginAt || '',
+  };
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: (user.email || `${user.username || user.id}@eusinterior.in`).trim().toLowerCase(),
+    role: user.role || 'sales_executive',
+    phone: user.phone || null,
+    avatar: user.avatar || null,
+    target: Number(user.target) || 0,
+    achieved: Number(user.achieved) || 0,
+    title: user.title || null,
+    status: user.status || 'active',
+    permissions: cleanPerms,
+    joined_at: toValidSqlTimestamp(user.joinedAt) || new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export function mapRowToUser(row: Record<string, any>): User {
+  const rawPerms = (row.permissions && typeof row.permissions === 'object') ? { ...row.permissions } : {};
+  const authMeta = rawPerms._auth && typeof rawPerms._auth === 'object' ? rawPerms._auth : {};
+  delete rawPerms._auth;
+
+  return {
+    id: row.id,
+    name: row.name,
+    username: authMeta.username || undefined,
+    password: authMeta.password || undefined,
+    requireOtp: authMeta.requireOtp !== undefined ? Boolean(authMeta.requireOtp) : true,
+    lastLoginAt: authMeta.lastLoginAt || undefined,
+    email: row.email || '',
+    role: row.role || 'sales_executive',
+    phone: row.phone || '',
+    avatar: row.avatar || undefined,
+    target: Number(row.target) || 0,
+    achieved: Number(row.achieved) || 0,
+    title: row.title || '',
+    status: row.status === 'inactive' ? 'inactive' : 'active',
+    joinedAt: row.joined_at ? String(row.joined_at).split('T')[0] : undefined,
+    permissions: Object.keys(rawPerms).length > 0 ? (rawPerms as any) : undefined,
+  };
+}
+
+export async function fetchUsersFromSupabase(): Promise<User[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  try {
+    const { data, error } = await client
+      .from('users')
+      .select('*')
+      .neq('id', 'sys-webhook-config')
+      .order('joined_at', { ascending: true });
+
+    if (error) {
+      console.warn('[Supabase Fetch Users Error]', error.message);
+      return [];
+    }
+
+    return (data || []).map(mapRowToUser);
+  } catch (err) {
+    console.warn('[Supabase Fetch Users Exception]', err);
+    return [];
+  }
+}
+
+export async function pushUserToSupabase(user: User): Promise<boolean> {
+  if (!user || user.id === 'guest' || user.id === 'sys-webhook-config') return false;
+  const client = getSupabaseClient();
+  if (!client) return false;
+
+  try {
+    const row = mapUserToRow(user);
+    const { error } = await client.from('users').upsert(row);
+    if (error) {
+      console.error('[Supabase User Error]', error.message, error);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('[Supabase User Exception]', err);
+    return false;
+  }
+}
+
+export async function pushAllUsersToSupabase(users: User[]): Promise<boolean> {
+  const validUsers = (users || []).filter((u) => u && u.id !== 'guest' && u.id !== 'sys-webhook-config');
+  if (validUsers.length === 0) return true;
+  const client = getSupabaseClient();
+  if (!client) return false;
+
+  try {
+    const rows = validUsers.map(mapUserToRow);
+    const { error } = await client.from('users').upsert(rows);
+    if (error) {
+      // Fallback row-by-row so one email conflict never blocks other users
+      let ok = true;
+      for (const u of validUsers) {
+        const res = await pushUserToSupabase(u);
+        if (!res) ok = false;
+      }
+      return ok;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteUserFromSupabase(userId: string): Promise<boolean> {
+  if (!userId || userId === 'sys-webhook-config') return false;
+  const client = getSupabaseClient();
+  if (!client) return false;
+
+  try {
+    const { error } = await client.from('users').delete().eq('id', userId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 1-Click Master Push: Uploads all local leads, activities, follow-ups, quotes, projects, and users to Supabase
  */
 export async function pushAllLocalDataToSupabase(data: {
   leads: Lead[];
@@ -758,7 +891,8 @@ export async function pushAllLocalDataToSupabase(data: {
   followUps: FollowUp[];
   quotations: Quotation[];
   projects: Project[];
-}): Promise<{ totalLeads: number; totalFollowups: number; totalQuotations: number; totalProjects: number }> {
+  users?: User[];
+}): Promise<{ totalLeads: number; totalFollowups: number; totalQuotations: number; totalProjects: number; totalUsers: number }> {
   const client = getSupabaseClient();
   if (!client) throw new Error('Supabase is not configured.');
 
@@ -900,11 +1034,18 @@ export async function pushAllLocalDataToSupabase(data: {
     if (error) console.warn('[Supabase Push] Projects warning:', error.message);
   }
 
+  // 6. Users & Studio Team
+  const validUsers = (data.users || []).filter((u) => u && u.id !== 'guest' && u.id !== 'sys-webhook-config');
+  if (validUsers.length > 0) {
+    await pushAllUsersToSupabase(validUsers);
+  }
+
   return {
     totalLeads: data.leads.length,
     totalFollowups: validFollowUps.length,
     totalQuotations: validQuotes.length,
     totalProjects: validProjects.length,
+    totalUsers: validUsers.length,
   };
 }
 

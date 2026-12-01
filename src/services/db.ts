@@ -12,11 +12,11 @@
  * even across page reloads, session resets, or browser storage pressure.
  */
 
-import { Lead, FollowUp, Activity, Quotation, Project, AuditLog } from '@/types';
+import { Lead, FollowUp, Activity, Quotation, Project, AuditLog, User } from '@/types';
 import { logger } from '@/lib/logger';
 
 const DB_NAME = 'EUS_CRM_DATABASE';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export interface DatabaseStats {
   leadsCount: number;
@@ -25,6 +25,7 @@ export interface DatabaseStats {
   quotationsCount: number;
   projectsCount: number;
   auditLogsCount?: number;
+  usersCount?: number;
   isReady: boolean;
 }
 
@@ -37,6 +38,7 @@ export interface DatabaseDump {
   quotations: Quotation[];
   projects: Project[];
   auditLogs?: AuditLog[];
+  users?: User[];
 }
 
 let dbInstance: IDBDatabase | null = null;
@@ -113,6 +115,13 @@ export function openDatabase(): Promise<IDBDatabase | null> {
           auditStore.createIndex('action', 'action', { unique: false });
           auditStore.createIndex('category', 'category', { unique: false });
           auditStore.createIndex('actorId', 'actorId', { unique: false });
+        }
+
+        // 7. Users Store (Team & Authentication Accounts)
+        if (!db.objectStoreNames.contains('users')) {
+          const userStore = db.createObjectStore('users', { keyPath: 'id' });
+          userStore.createIndex('email', 'email', { unique: false });
+          userStore.createIndex('role', 'role', { unique: false });
         }
       };
 
@@ -386,6 +395,30 @@ export async function clearAllAuditLogsFromDb(): Promise<void> {
 }
 
 // -----------------------------------------------------------------------------
+// Users (Team & Login Credentials)
+// -----------------------------------------------------------------------------
+
+export async function saveUserToDb(user: User): Promise<void> {
+  return putRecord('users', user);
+}
+
+export async function saveUsersToDb(users: User[]): Promise<void> {
+  return putRecords('users', users);
+}
+
+export async function getAllUsersFromDb(): Promise<User[]> {
+  return getAllRecords<User>('users');
+}
+
+export async function deleteUserFromDb(id: string): Promise<void> {
+  return deleteRecord('users', id);
+}
+
+export async function clearAllUsersFromDb(): Promise<void> {
+  return clearStore('users');
+}
+
+// -----------------------------------------------------------------------------
 // Health, Metrics & Backup Dump
 // -----------------------------------------------------------------------------
 
@@ -398,17 +431,19 @@ export async function getDatabaseStats(): Promise<DatabaseStats> {
       quotationsCount: 0,
       projectsCount: 0,
       auditLogsCount: 0,
+      usersCount: 0,
       isReady: false,
     };
   }
 
-  const [leads, followUps, activities, quotations, projects, auditLogs] = await Promise.all([
+  const [leads, followUps, activities, quotations, projects, auditLogs, users] = await Promise.all([
     getAllLeadsFromDb(),
     getAllFollowUpsFromDb(),
     getAllActivitiesFromDb(),
     getAllQuotationsFromDb(),
     getAllProjectsFromDb(),
     getAllAuditLogsFromDb(),
+    getAllUsersFromDb(),
   ]);
 
   return {
@@ -418,6 +453,7 @@ export async function getDatabaseStats(): Promise<DatabaseStats> {
     quotationsCount: quotations.length,
     projectsCount: projects.length,
     auditLogsCount: auditLogs.length,
+    usersCount: users.length,
     isReady: true,
   };
 }
@@ -426,13 +462,14 @@ export async function getDatabaseStats(): Promise<DatabaseStats> {
  * Exports complete database content as a downloadable JSON document
  */
 export async function exportFullDatabaseDump(): Promise<DatabaseDump> {
-  const [leads, followUps, activities, quotations, projects, auditLogs] = await Promise.all([
+  const [leads, followUps, activities, quotations, projects, auditLogs, users] = await Promise.all([
     getAllLeadsFromDb(),
     getAllFollowUpsFromDb(),
     getAllActivitiesFromDb(),
     getAllQuotationsFromDb(),
     getAllProjectsFromDb(),
     getAllAuditLogsFromDb(),
+    getAllUsersFromDb(),
   ]);
 
   return {
@@ -444,6 +481,7 @@ export async function exportFullDatabaseDump(): Promise<DatabaseDump> {
     quotations,
     projects,
     auditLogs,
+    users,
   };
 }
 
@@ -462,5 +500,6 @@ export async function importFullDatabaseDump(dump: DatabaseDump): Promise<void> 
     dump.quotations && dump.quotations.length > 0 ? saveQuotationsToDb(dump.quotations) : Promise.resolve(),
     dump.projects && dump.projects.length > 0 ? saveProjectsToDb(dump.projects) : Promise.resolve(),
     dump.auditLogs && dump.auditLogs.length > 0 ? saveAuditLogsToDb(dump.auditLogs) : Promise.resolve(),
+    dump.users && dump.users.length > 0 ? saveUsersToDb(dump.users) : Promise.resolve(),
   ]);
 }

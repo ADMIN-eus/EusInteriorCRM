@@ -32,6 +32,7 @@ import { useLeadStore } from '@/store/useLeadStore';
 import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useQuotationStore } from '@/store/useQuotationStore';
 import { useProjectStore } from '@/store/useProjectStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { exportFullDatabaseDump } from '@/services/db';
 import { restoreCompleteBackup, hydrateStoresFromDatabase } from '@/services/dataSyncService';
 
@@ -63,6 +64,7 @@ export function SupabaseConfigCard() {
   const followUps = useFollowUpStore((s) => s.followUps);
   const quotations = useQuotationStore((s) => s.quotations);
   const projects = useProjectStore((s) => s.projects);
+  const users = useAuthStore((s) => s.users);
 
   const projectRef = url?.split('//')[1]?.split('.')[0] || '';
   const sqlEditorUrl = projectRef ? `https://supabase.com/dashboard/project/${projectRef}/sql/new` : 'https://supabase.com/dashboard';
@@ -152,9 +154,10 @@ export function SupabaseConfigCard() {
         followUps,
         quotations,
         projects,
+        users,
       });
       toast.success('Uploaded all local data to Supabase Cloud Database!', {
-        description: `Synced ${result.totalLeads} leads, ${result.totalFollowups} follow-ups, ${result.totalQuotations} quotes & ${result.totalProjects} projects.`,
+        description: `Synced ${result.totalLeads} leads, ${result.totalFollowups} follow-ups, ${result.totalQuotations} quotes, ${result.totalProjects} projects & ${result.totalUsers} users.`,
       });
     } catch (err: any) {
       toast.error(`Upload error: ${err.message}`);

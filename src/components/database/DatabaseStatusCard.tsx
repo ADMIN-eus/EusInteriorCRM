@@ -15,6 +15,7 @@ import { useLeadStore } from '@/store/useLeadStore';
 import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useQuotationStore } from '@/store/useQuotationStore';
 import { useProjectStore } from '@/store/useProjectStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import {
   getDatabaseStats,
   exportFullDatabaseDump,
@@ -23,6 +24,7 @@ import {
   saveActivitiesToDb,
   saveQuotationsToDb,
   saveProjectsToDb,
+  saveUsersToDb,
   DatabaseStats,
 } from '@/services/db';
 import { restoreCompleteBackup } from '@/services/dataSyncService';
@@ -44,6 +46,7 @@ export function DatabaseStatusCard() {
   const followUps = useFollowUpStore((s) => s.followUps);
   const quotations = useQuotationStore((s) => s.quotations);
   const projects = useProjectStore((s) => s.projects);
+  const users = useAuthStore((s) => s.users);
 
   const refreshStats = async () => {
     try {
@@ -68,10 +71,11 @@ export function DatabaseStatusCard() {
         activities.length > 0 ? saveActivitiesToDb(activities) : Promise.resolve(),
         quotations.length > 0 ? saveQuotationsToDb(quotations) : Promise.resolve(),
         projects.length > 0 ? saveProjectsToDb(projects) : Promise.resolve(),
+        users.length > 0 ? saveUsersToDb(users) : Promise.resolve(),
       ]);
       await refreshStats();
       toast.success('All Data Saved to Database!', {
-        description: `Permanently stored ${leads.length} leads, ${followUps.length} follow-ups, and ${activities.length} activities in IndexedDB.`,
+        description: `Permanently stored ${leads.length} leads, ${followUps.length} follow-ups, ${activities.length} activities & ${users.length} users in IndexedDB.`,
       });
     } catch (err: any) {
       toast.error(`Database save failed: ${err.message}`);

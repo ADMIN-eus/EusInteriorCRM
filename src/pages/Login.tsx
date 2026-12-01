@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { playChime } from '@/services/otpService';
+import { syncUsersWithDatabase } from '@/services/dataSyncService';
 
 export function Login() {
   const { loginWithPassword, isAuthenticated, currentUser, lockoutUntil, failedAttempts } = useAuthStore();
@@ -27,6 +28,11 @@ export function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [lockoutSecs, setLockoutSecs] = useState<number>(0);
+
+  // Sync latest team accounts from IndexedDB & Supabase before login
+  useEffect(() => {
+    syncUsersWithDatabase().catch(() => {});
+  }, []);
 
   // Lockout countdown timer
   useEffect(() => {

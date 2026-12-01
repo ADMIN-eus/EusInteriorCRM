@@ -1247,6 +1247,59 @@ describe('16. Cloud Sync Persistence & Date/Sheet Hardening', () => {
   });
 });
 
+describe('17. Vercel SPA Routing & User Database Sync', () => {
+  test('vercel.json configures SPA rewrite to /index.html so page refresh never returns 404', async () => {
+    const fs = await import('fs');
+    const raw = fs.readFileSync('vercel.json', 'utf8');
+    const parsed = JSON.parse(raw);
+    expect(Array.isArray(parsed.rewrites)).toBe(true);
+    expect(parsed.rewrites[0]).toEqual({ source: '/(.*)', destination: '/index.html' });
+  });
+
+  test('mapUserToRow and mapRowToUser round-trip credentials without leaking _auth into permissions', async () => {
+    const { mapUserToRow, mapRowToUser } = await import('@/services/supabaseService');
+    const sampleUser = {
+      id: 'user-test-sync',
+      name: 'Riya Verma',
+      username: 'riya',
+      password: 'secret-password',
+      requireOtp: false,
+      email: 'riya@eusinterior.in',
+      role: 'designer' as const,
+      phone: '+91 9876543210',
+      target: 15000000,
+      achieved: 5000000,
+      title: 'Senior Designer',
+      status: 'active' as const,
+      joinedAt: '2026-06-01',
+      permissions: {
+        canViewAllLeads: false,
+        canCreateLeads: true,
+        canEditLeads: true,
+        canDeleteLeads: false,
+        canReassignLeads: false,
+        canApproveDiscounts: false,
+        maxDiscountPercent: 5,
+        canManageTeam: false,
+        canConfigureSheets: false,
+        canExportData: false,
+        canViewFinancials: false,
+      },
+    };
+
+    const row = mapUserToRow(sampleUser);
+    expect(row.id).toBe('user-test-sync');
+    expect(row.permissions._auth.username).toBe('riya');
+
+    const mappedBack = mapRowToUser(row);
+    expect(mappedBack.username).toBe('riya');
+    expect(mappedBack.password).toBe('secret-password');
+    expect(mappedBack.requireOtp).toBe(false);
+    expect(mappedBack.permissions?.canCreateLeads).toBe(true);
+    expect((mappedBack.permissions as any)?._auth).toBeUndefined();
+  });
+});
+
 
 
 

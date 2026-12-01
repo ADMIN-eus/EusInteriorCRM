@@ -12,6 +12,8 @@ import {
   saveQuotationsToDb,
   getAllAuditLogsFromDb,
   saveAuditLogsToDb,
+  getAllUsersFromDb,
+  saveUsersToDb,
   importFullDatabaseDump,
   exportFullDatabaseDump,
   DatabaseDump,
@@ -21,6 +23,7 @@ import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useQuotationStore } from '@/store/useQuotationStore';
 import { useAuditStore, auditLog } from '@/store/useAuditStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import {
   getSupabaseConfig,
   fetchLeadsFromSupabase,
@@ -33,6 +36,8 @@ import {
   pushQuotationToSupabase,
   fetchProjectsFromSupabase,
   pushProjectToSupabase,
+  fetchUsersFromSupabase,
+  pushAllUsersToSupabase,
   fetchGoogleSheetWebhookFromSupabase,
   saveGoogleSheetWebhookToSupabase,
 } from '@/services/supabaseService';
@@ -42,7 +47,70 @@ import {
   getGoogleSheetWebhookUrl,
   WEBHOOK_STORAGE_KEY,
 } from '@/services/googleSheetService';
-import { Lead, FollowUp, Project, Activity, Quotation, AuditLog } from '@/types';
+import { Lead, FollowUp, Project, Activity, Quotation, AuditLog, User } from '@/types';
+
+/**
+ * Bidirectional sync for studio Users across IndexedDB, Zustand AuthStore, and Supabase DB.
+ * Safe to call on /login before authentication so team accounts created on other devices can sign in.
+ */
+export async function syncUsersWithDatabase(): Promise<void> {
+  try {
+    await openDatabase().catch(() => null);
+
+    // 1. Merge IndexedDB users with current AuthStore users
+    const dbUsers = await getAllUsersFromDb().catch(() => []);
+    const currentUsers = useAuthStore.getState().users;
+    const mergedMap = new Map<string, User>();
+    currentUsers.forEach((u) => mergedMap.set(u.id, u));
+    dbUsers.forEach((u) => mergedMap.set(u.id, u));
+
+    let allUsers = Array.from(mergedMap.values());
+
+    // 2. Sync with Supabase Cloud public.users if configured
+    if (getSupabaseConfig().isConfigured) {
+      try {
+        const remoteUsers = await fetchUsersFromSupabase();
+        const remoteIds = new Set(remoteUsers.map((u) => u.id));
+        const localOnlyUsers = allUsers.filter((u) => !remoteIds.has(u.id));
+
+        if (localOnlyUsers.length > 0) {
+          await pushAllUsersToSupabase(localOnlyUsers).catch(() => {});
+        }
+
+        // Merge remote users into local (preserve username/password if remote lacked _auth)
+        remoteUsers.forEach((ru) => {
+          const existing = mergedMap.get(ru.id);
+          if (existing) {
+            mergedMap.set(ru.id, {
+              ...existing,
+              ...ru,
+              username: ru.username || existing.username,
+              password: ru.password || existing.password,
+              permissions: ru.permissions || existing.permissions,
+            });
+          } else {
+            mergedMap.set(ru.id, ru);
+          }
+        });
+
+        allUsers = Array.from(mergedMap.values());
+      } catch (err) {
+        console.warn('Supabase users sync warning:', err);
+      }
+    }
+
+    if (allUsers.length > 0) {
+      const authState = useAuthStore.getState();
+      const updatedCurrent = authState.isAuthenticated
+        ? allUsers.find((u) => u.id === authState.currentUser.id) || authState.currentUser
+        : authState.currentUser;
+      useAuthStore.setState({ users: allUsers, currentUser: updatedCurrent });
+      await saveUsersToDb(allUsers).catch(() => {});
+    }
+  } catch (err) {
+    console.warn('syncUsersWithDatabase warning:', err);
+  }
+}
 
 /**
  * Automatically hydrates all Zustand stores from persistent IndexedDB, Supabase cloud,
@@ -51,6 +119,9 @@ import { Lead, FollowUp, Project, Activity, Quotation, AuditLog } from '@/types'
  */
 export async function hydrateStoresFromDatabase(): Promise<void> {
   try {
+    // Sync team users across IndexedDB + Supabase first
+    await syncUsersWithDatabase();
+
     const db = await openDatabase();
     if (!db) return;
 
@@ -318,6 +389,10 @@ export async function restoreCompleteBackup(dump: DatabaseDump): Promise<{
   }
   if (dump.auditLogs && dump.auditLogs.length > 0) {
     useAuditStore.setState({ logs: dump.auditLogs });
+  }
+  if (dump.users && dump.users.length > 0) {
+    useAuthStore.setState({ users: dump.users });
+    await pushAllUsersToSupabase(dump.users).catch(() => {});
   }
 
   auditLog({
