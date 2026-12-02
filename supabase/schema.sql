@@ -208,15 +208,33 @@ ALTER TABLE public.follow_ups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.quotations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
 
--- Allow read & write access for authenticated users & anon API key
+-- Idempotent Policies: Drop if already existing before creating (prevents 42710 errors)
+DROP POLICY IF EXISTS "Allow public full access to users" ON public.users;
 CREATE POLICY "Allow public full access to users" ON public.users FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to leads" ON public.leads;
 CREATE POLICY "Allow public full access to leads" ON public.leads FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to activities" ON public.activities;
 CREATE POLICY "Allow public full access to activities" ON public.activities FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to follow_ups" ON public.follow_ups;
 CREATE POLICY "Allow public full access to follow_ups" ON public.follow_ups FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to quotations" ON public.quotations;
 CREATE POLICY "Allow public full access to quotations" ON public.quotations FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow public full access to projects" ON public.projects;
 CREATE POLICY "Allow public full access to projects" ON public.projects FOR ALL USING (true) WITH CHECK (true);
 
--- 10. ENABLE REALTIME REPLICATION (Instant updates for all team devices)
+-- 10. ENABLE REALTIME REPLICATION (Instant updates & deletes for all team devices)
+ALTER TABLE public.users REPLICA IDENTITY FULL;
+ALTER TABLE public.leads REPLICA IDENTITY FULL;
+ALTER TABLE public.activities REPLICA IDENTITY FULL;
+ALTER TABLE public.follow_ups REPLICA IDENTITY FULL;
+ALTER TABLE public.quotations REPLICA IDENTITY FULL;
+ALTER TABLE public.projects REPLICA IDENTITY FULL;
+
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -252,6 +270,13 @@ BEGIN
     WHERE pubname = 'supabase_realtime' AND tablename = 'projects'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.projects;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables 
+    WHERE pubname = 'supabase_realtime' AND tablename = 'users'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.users;
   END IF;
 END $$;
 

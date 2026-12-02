@@ -225,6 +225,13 @@ DROP POLICY IF EXISTS "Allow public full access to projects" ON public.projects;
 CREATE POLICY "Allow public full access to projects" ON public.projects FOR ALL USING (true) WITH CHECK (true);
 
 -- 9. ENABLE REALTIME REPLICATION
+ALTER TABLE public.users REPLICA IDENTITY FULL;
+ALTER TABLE public.leads REPLICA IDENTITY FULL;
+ALTER TABLE public.activities REPLICA IDENTITY FULL;
+ALTER TABLE public.follow_ups REPLICA IDENTITY FULL;
+ALTER TABLE public.quotations REPLICA IDENTITY FULL;
+ALTER TABLE public.projects REPLICA IDENTITY FULL;
+
 DO $$
 BEGIN
   IF NOT EXISTS (

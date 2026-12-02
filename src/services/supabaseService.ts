@@ -1,4 +1,4 @@
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
 import { Lead, Activity, FollowUp, Quotation, Project, User, AuditLog } from '@/types';
 import { logger } from '@/lib/logger';
 
@@ -24,6 +24,42 @@ export interface SupabaseConfig {
 
 let cachedClient: SupabaseClient | null = null;
 let currentClientKey = '';
+let activeRealtimeChannel: RealtimeChannel | null = null;
+let isRealtimeSubscribed = false;
+let systemRowWriteQueue: Promise<any> = Promise.resolve();
+
+function enqueueSystemWrite<T>(fn: () => Promise<T>): Promise<T> {
+  const next = systemRowWriteQueue.then(fn, fn);
+  systemRowWriteQueue = next.catch(() => {});
+  return next;
+}
+
+type RealtimeTableName = 'leads' | 'follow_ups' | 'activities' | 'quotations' | 'projects' | 'users';
+
+function emitRealtimeBroadcast(
+  table: RealtimeTableName,
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE',
+  payloadData: { new?: Record<string, any>; old?: Record<string, any> }
+): void {
+  if (!activeRealtimeChannel || !isRealtimeSubscribed) return;
+  try {
+    activeRealtimeChannel
+      .send({
+        type: 'broadcast',
+        event: 'crm_sync',
+        payload: {
+          table,
+          eventType,
+          new: payloadData.new,
+          old: payloadData.old,
+          ts: Date.now(),
+        },
+      })
+      .catch(() => {});
+  } catch {
+    // non-fatal WebSocket send skip
+  }
+}
 
 /**
  * Returns current Supabase connection configuration
@@ -360,6 +396,7 @@ export async function pushLeadToSupabaseDetailed(lead: Lead): Promise<SupabasePu
         return { success: false, error: retryError.message };
       }
       console.log('[Supabase Success] Lead synced with resolved code:', uniqueCode, lead.name);
+      emitRealtimeBroadcast('leads', 'UPDATE', { new: retryRow });
       return { success: true, resolvedLeadCode: uniqueCode };
     }
 
@@ -370,6 +407,7 @@ export async function pushLeadToSupabaseDetailed(lead: Lead): Promise<SupabasePu
     }
 
     console.log('[Supabase Success] Lead synced:', lead.leadCode, lead.name);
+    emitRealtimeBroadcast('leads', 'UPDATE', { new: row });
     return { success: true };
   } catch (err: any) {
     console.error('[Supabase Exception]', err);
@@ -390,6 +428,9 @@ export async function deleteLeadFromSupabase(leadId: string): Promise<boolean> {
   try {
     const { error } = await client.from('leads').delete().eq('id', leadId);
     if (error) console.error('[Supabase Delete Lead Error]', error.message);
+    if (!error) {
+      emitRealtimeBroadcast('leads', 'DELETE', { old: { id: leadId } });
+    }
     return !error;
   } catch (err) {
     logger.warn('Error deleting lead from Supabase', { error: err });
@@ -464,6 +505,7 @@ export async function pushActivityToSupabase(activity: Activity): Promise<boolea
       console.error('[Supabase Activity Error]', error.message, error);
       return false;
     }
+    emitRealtimeBroadcast('activities', 'INSERT', { new: row });
     return true;
   } catch (err) {
     console.error('[Supabase Activity Exception]', err);
@@ -549,6 +591,7 @@ export async function pushFollowUpToSupabase(followUp: FollowUp): Promise<boolea
       console.error('[Supabase FollowUp Error]', error.message, error);
       return false;
     }
+    emitRealtimeBroadcast('follow_ups', 'UPDATE', { new: row });
     return true;
   } catch (err) {
     console.error('[Supabase FollowUp Exception]', err);
@@ -561,6 +604,9 @@ export async function deleteFollowUpFromSupabase(followUpId: string): Promise<bo
   if (!client) return false;
   try {
     const { error } = await client.from('follow_ups').delete().eq('id', followUpId);
+    if (!error) {
+      emitRealtimeBroadcast('follow_ups', 'DELETE', { old: { id: followUpId } });
+    }
     return !error;
   } catch {
     return false;
@@ -635,6 +681,7 @@ export async function pushQuotationToSupabase(quote: Quotation): Promise<boolean
       console.error('[Supabase Quotation Error]', error.message, error);
       return false;
     }
+    emitRealtimeBroadcast('quotations', 'UPDATE', { new: row });
     return true;
   } catch (err) {
     console.error('[Supabase Quotation Exception]', err);
@@ -728,6 +775,7 @@ export async function pushProjectToSupabase(proj: Project): Promise<boolean> {
       console.error('[Supabase Project Error]', error.message, error);
       return false;
     }
+    emitRealtimeBroadcast('projects', 'UPDATE', { new: row });
     return true;
   } catch (err) {
     console.error('[Supabase Project Exception]', err);
@@ -882,6 +930,7 @@ export async function pushUserToSupabase(user: User): Promise<boolean> {
       console.error('[Supabase User Error]', error.message, error);
       return false;
     }
+    emitRealtimeBroadcast('users', 'UPDATE', { new: row });
     return true;
   } catch (err) {
     console.error('[Supabase User Exception]', err);
@@ -906,6 +955,7 @@ export async function pushAllUsersToSupabase(users: User[]): Promise<boolean> {
       }
       return ok;
     }
+    rows.forEach((row) => emitRealtimeBroadcast('users', 'UPDATE', { new: row }));
     return true;
   } catch {
     return false;
@@ -919,6 +969,9 @@ export async function deleteUserFromSupabase(userId: string): Promise<boolean> {
 
   try {
     const { error } = await client.from('users').delete().eq('id', userId);
+    if (!error) {
+      emitRealtimeBroadcast('users', 'DELETE', { old: { id: userId } });
+    }
     return !error;
   } catch {
     return false;
@@ -967,7 +1020,7 @@ export async function pushAuditLogsToSupabase(logs: AuditLog[]): Promise<boolean
 
   try {
     const trimmed = (logs || []).slice(0, 500);
-    const { error } = await client.from('users').upsert({
+    const row = {
       id: 'sys-audit-logs',
       name: 'System Audit Logs',
       email: 'audit-logs@system.eus',
@@ -975,7 +1028,11 @@ export async function pushAuditLogsToSupabase(logs: AuditLog[]): Promise<boolean
       status: 'active',
       permissions: { logs: trimmed },
       updated_at: new Date().toISOString(),
-    });
+    };
+    const { error } = await client.from('users').upsert(row);
+    if (!error) {
+      emitRealtimeBroadcast('users', 'UPDATE', { new: row });
+    }
     return !error;
   } catch {
     return false;
@@ -983,13 +1040,15 @@ export async function pushAuditLogsToSupabase(logs: AuditLog[]): Promise<boolean
 }
 
 export async function pushAuditLogToSupabase(newLog: AuditLog): Promise<boolean> {
-  const existing = await fetchAuditLogsFromSupabase();
-  const deduped = [newLog, ...existing.filter((l) => l.id !== newLog.id)].slice(0, 500);
-  return pushAuditLogsToSupabase(deduped);
+  return enqueueSystemWrite(async () => {
+    const existing = await fetchAuditLogsFromSupabase();
+    const deduped = [newLog, ...existing.filter((l) => l.id !== newLog.id)].slice(0, 500);
+    return pushAuditLogsToSupabase(deduped);
+  });
 }
 
 export async function clearAuditLogsInSupabase(): Promise<boolean> {
-  return pushAuditLogsToSupabase([]);
+  return enqueueSystemWrite(() => pushAuditLogsToSupabase([]));
 }
 
 export async function fetchLoginEventsFromSupabase(): Promise<LoginEventRecord[]> {
@@ -1012,25 +1071,31 @@ export async function fetchLoginEventsFromSupabase(): Promise<LoginEventRecord[]
 }
 
 export async function pushLoginEventToSupabase(event: LoginEventRecord): Promise<boolean> {
-  const client = getSupabaseClient();
-  if (!client) return false;
+  return enqueueSystemWrite(async () => {
+    const client = getSupabaseClient();
+    if (!client) return false;
 
-  try {
-    const existing = await fetchLoginEventsFromSupabase();
-    const updated = [event, ...existing.filter((e) => e.id !== event.id)].slice(0, 500);
-    const { error } = await client.from('users').upsert({
-      id: 'sys-login-events',
-      name: 'System Login Telemetry',
-      email: 'login-events@system.eus',
-      role: 'system',
-      status: 'active',
-      permissions: { events: updated },
-      updated_at: new Date().toISOString(),
-    });
-    return !error;
-  } catch {
-    return false;
-  }
+    try {
+      const existing = await fetchLoginEventsFromSupabase();
+      const updated = [event, ...existing.filter((e) => e.id !== event.id)].slice(0, 500);
+      const row = {
+        id: 'sys-login-events',
+        name: 'System Login Telemetry',
+        email: 'login-events@system.eus',
+        role: 'system',
+        status: 'active',
+        permissions: { events: updated },
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await client.from('users').upsert(row);
+      if (!error) {
+        emitRealtimeBroadcast('users', 'UPDATE', { new: row });
+      }
+      return !error;
+    } catch {
+      return false;
+    }
+  });
 }
 
 export type TombstoneEntityType = 'leads' | 'follow_ups' | 'users' | 'quotations' | 'projects';
@@ -1066,40 +1131,46 @@ export async function recordDeletionTombstones(
   ids: string[]
 ): Promise<boolean> {
   if (!ids || ids.length === 0) return true;
-  const client = getSupabaseClient();
-  if (!client) return false;
+  return enqueueSystemWrite(async () => {
+    const client = getSupabaseClient();
+    if (!client) return false;
 
-  try {
-    const current = await fetchDeletionTombstones();
-    const now = new Date().toISOString();
-    const bucket = { ...(current[entityType] || {}) };
-    ids.forEach((id) => {
-      if (id) bucket[id] = now;
-    });
+    try {
+      const current = await fetchDeletionTombstones();
+      const now = new Date().toISOString();
+      const bucket = { ...(current[entityType] || {}) };
+      ids.forEach((id) => {
+        if (id) bucket[id] = now;
+      });
 
-    // Keep latest 500 tombstones per entity type
-    const entries = Object.entries(bucket)
-      .sort((a, b) => b[1].localeCompare(a[1]))
-      .slice(0, 500);
+      // Keep latest 500 tombstones per entity type
+      const entries = Object.entries(bucket)
+        .sort((a, b) => b[1].localeCompare(a[1]))
+        .slice(0, 500);
 
-    const nextTombstones: DeletionTombstones = {
-      ...current,
-      [entityType]: Object.fromEntries(entries),
-    };
+      const nextTombstones: DeletionTombstones = {
+        ...current,
+        [entityType]: Object.fromEntries(entries),
+      };
 
-    const { error } = await client.from('users').upsert({
-      id: 'sys-deleted-ids',
-      name: 'System Deletion Tombstones',
-      email: 'deleted-ids@system.eus',
-      role: 'system',
-      status: 'active',
-      permissions: nextTombstones,
-      updated_at: now,
-    });
-    return !error;
-  } catch {
-    return false;
-  }
+      const row = {
+        id: 'sys-deleted-ids',
+        name: 'System Deletion Tombstones',
+        email: 'deleted-ids@system.eus',
+        role: 'system',
+        status: 'active',
+        permissions: nextTombstones,
+        updated_at: now,
+      };
+      const { error } = await client.from('users').upsert(row);
+      if (!error) {
+        emitRealtimeBroadcast('users', 'UPDATE', { new: row });
+      }
+      return !error;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
@@ -1270,7 +1341,9 @@ export async function pushAllLocalDataToSupabase(data: {
 }
 
 /**
- * Subscribes to real-time INSERT / UPDATE / DELETE changes across all CRM tables
+ * Subscribes to dual-transport real-time INSERT / UPDATE / DELETE changes across all CRM tables:
+ * 1) Supabase Realtime Broadcast ('crm_sync') -> ~30ms cross-device delivery with zero SQL setup
+ * 2) Supabase Postgres Changes ('postgres_changes') -> database-level replication fallback
  */
 export function subscribeToSupabaseRealtime(callbacks: {
   onLeadChange?: (payload: any) => void;
@@ -1279,12 +1352,54 @@ export function subscribeToSupabaseRealtime(callbacks: {
   onQuotationChange?: (payload: any) => void;
   onProjectChange?: (payload: any) => void;
   onUserChange?: (payload: any) => void;
+  onStatusChange?: (status: string) => void;
 }): () => void {
   const client = getSupabaseClient();
   if (!client) return () => {};
 
+  if (activeRealtimeChannel) {
+    try {
+      client.removeChannel(activeRealtimeChannel);
+    } catch {}
+    activeRealtimeChannel = null;
+    isRealtimeSubscribed = false;
+  }
+
+  const dispatchBroadcast = (msg: any) => {
+    const payload = msg?.payload;
+    if (!payload?.table) return;
+    const normalized = {
+      eventType: payload.eventType || 'UPDATE',
+      new: payload.new,
+      old: payload.old,
+    };
+    switch (payload.table as RealtimeTableName) {
+      case 'leads':
+        callbacks.onLeadChange?.(normalized);
+        break;
+      case 'follow_ups':
+        callbacks.onFollowUpChange?.(normalized);
+        break;
+      case 'activities':
+        callbacks.onActivityChange?.(normalized);
+        break;
+      case 'quotations':
+        callbacks.onQuotationChange?.(normalized);
+        break;
+      case 'projects':
+        callbacks.onProjectChange?.(normalized);
+        break;
+      case 'users':
+        callbacks.onUserChange?.(normalized);
+        break;
+    }
+  };
+
   const channel = client
-    .channel('eus_realtime_channel')
+    .channel('eus_realtime_channel', {
+      config: { broadcast: { self: false } },
+    })
+    .on('broadcast', { event: 'crm_sync' }, dispatchBroadcast)
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'leads' },
@@ -1327,9 +1442,18 @@ export function subscribeToSupabaseRealtime(callbacks: {
         callbacks.onUserChange?.(payload);
       }
     )
-    .subscribe();
+    .subscribe((status) => {
+      isRealtimeSubscribed = status === 'SUBSCRIBED';
+      callbacks.onStatusChange?.(status);
+    });
+
+  activeRealtimeChannel = channel;
 
   return () => {
+    if (activeRealtimeChannel === channel) {
+      activeRealtimeChannel = null;
+      isRealtimeSubscribed = false;
+    }
     client.removeChannel(channel);
   };
 }

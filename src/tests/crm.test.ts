@@ -1343,6 +1343,17 @@ describe('18. Unified Supabase Real-Time Sync, Tombstones, Login Telemetry & Sha
     expect(mappedProj.siteUpdates.length).toBe(1);
     expect(mappedProj.dailyWorkLogs?.length).toBe(1);
     expect(mappedProj.dailyWorkLogs?.[0].workDescription).toBe('Modular carcass installed');
+
+    // Verify both schema SQL scripts have idempotent policies, REPLICA IDENTITY FULL, and public.users in realtime
+    const { SUPABASE_SCHEMA_SQL } = await import('@/services/supabaseSchemaSql');
+    const fs = await import('fs');
+    const diskSql = fs.readFileSync(new URL('../../supabase/schema.sql', import.meta.url), 'utf-8');
+    for (const sql of [SUPABASE_SCHEMA_SQL, diskSql]) {
+      expect(sql).toContain('DROP POLICY IF EXISTS');
+      expect(sql).toContain('REPLICA IDENTITY FULL');
+      expect(sql).toContain("tablename = 'users'");
+      expect(sql).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE public.users');
+    }
   });
 });
 
