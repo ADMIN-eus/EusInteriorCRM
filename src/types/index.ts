@@ -415,15 +415,22 @@ export interface Project {
   checklist: Array<{ id: string; item: string; checked: boolean; category: string }>;
 }
 
+export type NotificationDateBucket = 'overdue' | 'today' | 'tomorrow' | 'upcoming';
+
 export interface NotificationItem {
   id: string;
-  type: 'followup' | 'assigned' | 'approval_request' | 'approval_result' | 'stale_lead' | 'stage_change';
+  type: 'followup' | 'assigned' | 'approval_request' | 'approval_result' | 'stale_lead' | 'stage_change' | 'site_visit' | 'handover';
   title: string;
   message: string;
   timestamp: string;
   read: boolean;
   leadId?: string;
+  followUpId?: string;
   linkUrl?: string;
+  dueDate?: string;
+  dueTime?: string;
+  dateBucket?: NotificationDateBucket;
+  categoryLabel?: string;
 }
 
 export interface LeadFilters {

@@ -37,12 +37,14 @@ import {
   FileSpreadsheet,
   Upload,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { CsvImportModal } from '@/components/leads/CsvImportModal';
 import { WhatsAppModal } from '@/components/leads/WhatsAppModal';
 import { calculateLeadScore } from '@/lib/leadScoring';
+import { evaluateSmartLeadSearch } from '@/lib/smartLeadSearch';
 import { getLeadSlaInfo, getLeadRottingInfo } from '@/lib/leadSla';
 
 // Memoized table row for smooth and instant list rendering
@@ -367,52 +369,58 @@ export function Leads() {
   const [whatsAppLead, setWhatsAppLead] = useState<Lead | null>(null);
   const [isWhatsAppOpen, setIsWhatsAppOpen] = useState<boolean>(false);
 
-  // Filter & Search computation - fast and responsive
-  const filteredLeads = useMemo(() => {
-    const q = (deferredSearch || '').toLowerCase().trim();
+  // Smart Filter & Search computation - fast, typo-tolerant, phone & budget aware
+  const userLookupMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
 
-    return leads.filter((lead) => {
+  const filteredLeads = useMemo(() => {
+    const q = (deferredSearch || '').trim();
+    const matchedWithScore: Array<{ lead: Lead; score: number }> = [];
+
+    for (const lead of leads) {
       if (!canViewAllLeads && lead.assignedTo !== currentUser.id) {
-        return false;
+        continue;
       }
 
+      let searchScore = 0;
       if (q) {
-        const matches =
-          lead.name.toLowerCase().includes(q) ||
-          lead.phone.includes(q) ||
-          lead.locality.toLowerCase().includes(q) ||
-          lead.leadCode.toLowerCase().includes(q) ||
-          lead.tags.some((t) => t.toLowerCase().includes(q));
-        if (!matches) return false;
+        const res = evaluateSmartLeadSearch(lead, q, userLookupMap);
+        if (!res.matched) continue;
+        searchScore = res.score;
       }
 
       // Presets
       if (activeSavedView === 'hot_this_week') {
-        if (lead.temperature !== 'hot') return false;
+        if (lead.temperature !== 'hot') continue;
       } else if (activeSavedView === 'untouched_3days' || activeSavedView === 'rotting') {
-        if (!getLeadRottingInfo(lead).isRotting && daysSince(lead.lastActivityAt) < 3) return false;
+        if (!getLeadRottingInfo(lead).isRotting && daysSince(lead.lastActivityAt) < 3) continue;
       } else if (activeSavedView === 'sla_overdue') {
-        if (!getLeadSlaInfo(lead).isBreached) return false;
+        if (!getLeadSlaInfo(lead).isBreached) continue;
       } else if (activeSavedView === 'sla_fast') {
         const sla = getLeadSlaInfo(lead);
-        if (sla.status !== 'within_15m' && sla.status !== 'within_1h') return false;
+        if (sla.status !== 'within_15m' && sla.status !== 'within_1h') continue;
       } else if (activeSavedView === 'site_visits') {
-        if (lead.stage !== 'site_visit_scheduled' && lead.stage !== 'site_visit_done') return false;
+        if (lead.stage !== 'site_visit_scheduled' && lead.stage !== 'site_visit_done') continue;
       } else if (activeSavedView === 'high_value') {
-        if (lead.budget < 10000000) return false; // >= 1 Crore
+        if (lead.budget < 10000000) continue; // >= 1 Crore
       } else if (activeSavedView === 'my_leads') {
-        if (lead.assignedTo !== currentUser.id) return false;
+        if (lead.assignedTo !== currentUser.id) continue;
       }
 
-      if (filters.phase !== 'all' && lead.phase !== filters.phase) return false;
-      if (filters.stage !== 'all' && lead.stage !== filters.stage) return false;
-      if (filters.temperature !== 'all' && lead.temperature !== filters.temperature) return false;
-      if (filters.source !== 'all' && lead.source !== filters.source) return false;
-      if (filters.assignedTo !== 'all' && lead.assignedTo !== filters.assignedTo) return false;
+      if (filters.phase !== 'all' && lead.phase !== filters.phase) continue;
+      if (filters.stage !== 'all' && lead.stage !== filters.stage) continue;
+      if (filters.temperature !== 'all' && lead.temperature !== filters.temperature) continue;
+      if (filters.source !== 'all' && lead.source !== filters.source) continue;
+      if (filters.assignedTo !== 'all' && lead.assignedTo !== filters.assignedTo) continue;
 
-      return true;
-    });
-  }, [leads, deferredSearch, filters, activeSavedView, canViewAllLeads, currentUser.id]);
+      matchedWithScore.push({ lead, score: searchScore });
+    }
+
+    if (q) {
+      matchedWithScore.sort((a, b) => b.score - a.score);
+    }
+
+    return matchedWithScore.map((item) => item.lead);
+  }, [leads, deferredSearch, filters, activeSavedView, canViewAllLeads, currentUser.id, userLookupMap]);
 
   const totalFilteredValue = useMemo(
     () => filteredLeads.reduce((sum, l) => sum + (l.budget || 0), 0),
@@ -651,17 +659,29 @@ export function Leads() {
         ))}
       </div>
 
-      {/* 3. Search & Filter Bar */}
-      <div className="card-luxe p-3 flex flex-col md:flex-row items-center justify-between gap-3">
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-text" />
+      {/* 3. Smart Search & Filter Bar */}
+      <div className="card-luxe p-3 space-y-2.5">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-3">
+        <div className="relative w-full md:w-96">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gold" />
           <input
             type="text"
-            placeholder="Search VIP client, phone, property..."
+            placeholder="Smart search: name, phone, locality, 3bhk, >40l, hot, consultant..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-9 pl-9 pr-3 rounded-input border border-border bg-surface text-xs text-ink placeholder:text-muted-text/60 focus:outline-none focus:border-gold"
+            className="w-full h-9 pl-9 pr-8 rounded-input border border-border bg-surface text-xs text-ink placeholder:text-muted-text/60 focus:outline-none focus:border-gold"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-text hover:text-ink"
+              title="Clear search"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
@@ -710,13 +730,48 @@ export function Leads() {
             <option value="Architect Partner">Architect Partner</option>
           </select>
 
-          {(filters.search || filters.phase !== 'all' || filters.temperature !== 'all' || filters.source !== 'all') && (
+          {(searchQuery || filters.search || filters.phase !== 'all' || filters.temperature !== 'all' || filters.source !== 'all') && (
             <button
-              onClick={resetFilters}
+              onClick={() => {
+                setSearchQuery('');
+                resetFilters();
+              }}
               className="text-xs text-gold hover:underline px-2 h-9"
             >
               Reset
             </button>
+          )}
+        </div>
+        </div>
+
+        {/* Smart Search Quick Queries */}
+        <div className="flex items-center gap-1.5 flex-wrap text-[10px] pt-1 border-t border-border/40">
+          <span className="text-muted-text font-mono uppercase tracking-wider mr-1">Smart Search:</span>
+          {[
+            { label: 'Hot Clients', q: 'hot' },
+            { label: 'Budget ≥ ₹40L', q: '>=40l' },
+            { label: '3 BHK', q: '3bhk' },
+            { label: 'Site Visits', q: 'visit' },
+            { label: 'Baner', q: 'baner' },
+          ].map((preset) => (
+            <button
+              key={preset.q}
+              type="button"
+              onClick={() => setSearchQuery(preset.q)}
+              className={cn(
+                'px-2 py-0.5 rounded-full border font-mono transition-colors',
+                searchQuery.toLowerCase().trim() === preset.q
+                  ? 'bg-gold/15 border-gold/50 text-gold font-bold'
+                  : 'border-border/70 text-muted-text hover:text-ink hover:border-gold/30'
+              )}
+            >
+              {preset.label}
+            </button>
+          ))}
+          {searchQuery.trim() && (
+            <span className="ml-auto text-gold font-mono font-bold">
+              {filteredLeads.length} match{filteredLeads.length === 1 ? '' : 'es'}
+            </span>
           )}
         </div>
       </div>
@@ -801,93 +856,93 @@ export function Leads() {
           <div className={cn('card-luxe overflow-hidden', filteredLeads.length > 0 && 'hidden md:block')}>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-border/80 bg-surface-subtle/60 text-[10px] uppercase font-mono tracking-wider text-muted-text font-semibold">
-                  <th className="py-3 px-4 w-10 text-center">
-                    <button onClick={handleSelectAll} className="p-1 hover:text-ink">
-                      {selectedLeadIds.length === filteredLeads.length && filteredLeads.length > 0 ? (
-                        <CheckSquare className="w-4 h-4 text-gold" />
-                      ) : (
-                        <Square className="w-4 h-4" />
-                      )}
-                    </button>
-                  </th>
-                  <th className="py-3 px-4">Mandate & Property</th>
-                  <th className="py-3 px-4">Architectural Stage</th>
-                  <th className="py-3 px-4">Capital Valuation</th>
-                  <th className="py-3 px-4">Intent</th>
-                  <th className="py-3 px-4 hidden md:table-cell">Channel</th>
-                  <th className="py-3 px-4 hidden lg:table-cell">Principal/Designer</th>
-                  <th className="py-3 px-4 text-right">Last Touch</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60 text-xs">
-                {filteredLeads.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-16 text-center text-muted-text">
-                      {leads.length === 0 ? (
-                        <div className="max-w-md mx-auto space-y-3">
-                          <div className="w-12 h-12 rounded-full bg-gold/10 border border-gold/30 flex items-center justify-center mx-auto text-gold">
-                            <Sparkles className="w-6 h-6" />
-                          </div>
-                          <p className="text-base font-serif font-bold text-ink">No Leads in Pipeline</p>
-                          <p className="text-xs text-muted-text">
-                            All leads have been removed. Add new client mandates manually, import CSV, or connect your Google Sheet.
-                          </p>
-                          <div className="flex items-center justify-center gap-2 pt-2">
-                            <Button
-                              size="sm"
-                              onClick={() => setQuickAddModalOpen(true)}
-                              className="btn-gold-luxe text-xs"
-                            >
-                              <Plus className="w-3.5 h-3.5 mr-1" />
-                              Add New VIP Lead
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => setIsCsvImportOpen(true)}
-                              className="text-xs"
-                            >
-                              <Upload className="w-3.5 h-3.5 mr-1" />
-                              Import CSV
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <p className="text-sm font-medium font-serif">No mandates match current search criteria.</p>
-                          <button
-                            onClick={resetFilters}
-                            className="mt-3 text-xs text-gold underline"
-                          >
-                            Reset Filters
-                          </button>
-                        </>
-                      )}
-                    </td>
+                <thead>
+                  <tr className="border-b border-border/80 bg-surface-subtle/60 text-[10px] uppercase font-mono tracking-wider text-muted-text font-semibold">
+                    <th className="py-3 px-4 w-10 text-center">
+                      <button onClick={handleSelectAll} className="p-1 hover:text-ink">
+                        {selectedLeadIds.length === filteredLeads.length && filteredLeads.length > 0 ? (
+                          <CheckSquare className="w-4 h-4 text-gold" />
+                        ) : (
+                          <Square className="w-4 h-4" />
+                        )}
+                      </button>
+                    </th>
+                    <th className="py-3 px-4">Mandate & Property</th>
+                    <th className="py-3 px-4">Architectural Stage</th>
+                    <th className="py-3 px-4">Capital Valuation</th>
+                    <th className="py-3 px-4">Intent</th>
+                    <th className="py-3 px-4 hidden md:table-cell">Channel</th>
+                    <th className="py-3 px-4 hidden lg:table-cell">Principal/Designer</th>
+                    <th className="py-3 px-4 text-right">Last Touch</th>
                   </tr>
-                ) : (
-                  filteredLeads.map((lead) => (
-                    <LeadTableRow
-                      key={lead.id}
-                      lead={lead}
-                      isSelected={selectedLeadSet.has(lead.id)}
-                      assignee={userMap.get(lead.assignedTo)}
-                      currency={currency}
-                      onToggleSelect={toggleSelectLead}
-                      onNavigate={handleNavigateToLead}
-                      onOpenWhatsApp={(targetLead) => {
-                        setWhatsAppLead(targetLead);
-                        setIsWhatsAppOpen(true);
-                      }}
-                    />
-                  ))
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border/60 text-xs">
+                  {filteredLeads.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-16 text-center text-muted-text">
+                        {leads.length === 0 ? (
+                          <div className="max-w-md mx-auto space-y-3">
+                            <div className="w-12 h-12 rounded-full bg-gold/10 border border-gold/30 flex items-center justify-center mx-auto text-gold">
+                              <Sparkles className="w-6 h-6" />
+                            </div>
+                            <p className="text-base font-serif font-bold text-ink">No Leads in Pipeline</p>
+                            <p className="text-xs text-muted-text">
+                              All leads have been removed. Add new client mandates manually, import CSV, or connect your Google Sheet.
+                            </p>
+                            <div className="flex items-center justify-center gap-2 pt-2">
+                              <Button
+                                size="sm"
+                                onClick={() => setQuickAddModalOpen(true)}
+                                className="btn-gold-luxe text-xs"
+                              >
+                                <Plus className="w-3.5 h-3.5 mr-1" />
+                                Add New VIP Lead
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setIsCsvImportOpen(true)}
+                                className="text-xs"
+                              >
+                                <Upload className="w-3.5 h-3.5 mr-1" />
+                                Import CSV
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="text-sm font-medium font-serif">No mandates match current search criteria.</p>
+                            <button
+                              onClick={resetFilters}
+                              className="mt-3 text-xs text-gold underline"
+                            >
+                              Reset Filters
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredLeads.map((lead) => (
+                      <LeadTableRow
+                        key={lead.id}
+                        lead={lead}
+                        isSelected={selectedLeadSet.has(lead.id)}
+                        assignee={userMap.get(lead.assignedTo)}
+                        currency={currency}
+                        onToggleSelect={toggleSelectLead}
+                        onNavigate={handleNavigateToLead}
+                        onOpenWhatsApp={(targetLead) => {
+                          setWhatsAppLead(targetLead);
+                          setIsWhatsAppOpen(true);
+                        }}
+                      />
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
         </>
       ) : (
         // KANBAN RUNWAY VIEW

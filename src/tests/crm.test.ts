@@ -1258,6 +1258,197 @@ describe('18. Unified MongoDB Atlas Real-Time Sync, Tombstones & Shared Visibili
   });
 });
 
+describe('19. Smart Lead Search & Date-Wise Notification Engine', () => {
+  test('smartSearchLeads supports multi-token, phone digits, budget constraints, and typo tolerance', async () => {
+    const { smartSearchLeads } = await import('@/lib/smartLeadSearch');
+    const sampleLeads = [
+      {
+        id: 'l-smart-1',
+        leadCode: 'EUS-2501',
+        name: 'Vikramaditya Roy',
+        phone: '+91 9823012345',
+        email: 'vikram@example.com',
+        city: 'Pune',
+        locality: 'Baner',
+        source: 'Meta Ads' as const,
+        propertyType: '3 BHK' as const,
+        carpetArea: 1650,
+        projectType: 'Full Home' as const,
+        budget: 5500000,
+        expectedPossessionDate: '2026-12-20',
+        stylePreference: ['Contemporary'],
+        temperature: 'hot' as const,
+        stage: 'site_visit_scheduled' as const,
+        phase: 'design_visit' as const,
+        assignedTo: 'user-3',
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+        lastActivityAt: '2026-12-01T10:00:00Z',
+        expectedValue: 5500000,
+        winProbability: 75,
+        tags: ['Luxury', 'Penthouse'],
+      },
+      {
+        id: 'l-smart-2',
+        leadCode: 'EUS-2502',
+        name: 'Meera Kulkarni',
+        phone: '+91 9765432100',
+        email: 'meera@example.com',
+        city: 'Pune',
+        locality: 'Kothrud',
+        source: 'Channel Partner' as const,
+        propertyType: '2 BHK' as const,
+        carpetArea: 1050,
+        projectType: 'Modular Kitchen' as const,
+        budget: 1800000,
+        expectedPossessionDate: '2027-01-10',
+        stylePreference: ['Minimalist'],
+        temperature: 'warm' as const,
+        stage: 'new_lead' as const,
+        phase: 'enquiry' as const,
+        assignedTo: 'user-1',
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+        lastActivityAt: '2026-12-01T10:00:00Z',
+        expectedValue: 1800000,
+        winProbability: 50,
+        tags: [],
+      },
+    ];
+
+    // Multi-token + property compact ("3bhk") + budget shorthand (">=40l")
+    const r1 = smartSearchLeads(sampleLeads, 'vikram baner 3bhk >=40l');
+    expect(r1.length).toBe(1);
+    expect(r1[0].lead.id).toBe('l-smart-1');
+
+    // Last 4 digits phone lookup without +91
+    const r2 = smartSearchLeads(sampleLeads, '2100');
+    expect(r2.length).toBe(1);
+    expect(r2[0].lead.id).toBe('l-smart-2');
+
+    // Typo-tolerant location search ("banre" -> "Baner")
+    const r3 = smartSearchLeads(sampleLeads, 'banre');
+    expect(r3.length).toBe(1);
+    expect(r3[0].lead.id).toBe('l-smart-1');
+
+    // Budget cap ("<25l")
+    const r4 = smartSearchLeads(sampleLeads, '<25l');
+    expect(r4.length).toBe(1);
+    expect(r4[0].lead.id).toBe('l-smart-2');
+  });
+
+  test('generateDateWiseNotifications builds deduplicated Overdue/Today/Tomorrow/Upcoming notifications for visits and follow-ups', async () => {
+    const { generateDateWiseNotifications } = await import('@/lib/dateNotifications');
+    const { useNotificationStore } = await import('@/store/useNotificationStore');
+
+    const refDate = new Date('2026-12-02T10:00:00');
+    const leads = [
+      {
+        id: 'l-notif-1',
+        leadCode: 'EUS-2601',
+        name: 'Aarav Joshi',
+        phone: '+91 9823011111',
+        email: 'aarav@example.com',
+        city: 'Pune',
+        locality: 'Baner',
+        source: 'Meta Ads' as const,
+        propertyType: '3 BHK' as const,
+        carpetArea: 1400,
+        projectType: 'Full Home' as const,
+        budget: 3200000,
+        expectedPossessionDate: '2026-12-20',
+        stylePreference: [],
+        temperature: 'hot' as const,
+        stage: 'site_visit_scheduled' as const,
+        phase: 'design_visit' as const,
+        assignedTo: 'user-3',
+        siteVisitDate: '2026-12-02',
+        siteVisitAddress: 'Pan Card Club Road, Baner',
+        siteVisitStatus: 'scheduled' as const,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+        lastActivityAt: '2026-12-01T10:00:00Z',
+        expectedValue: 3200000,
+        winProbability: 70,
+        tags: [],
+      },
+    ];
+
+    const followUps = [
+      // Same lead + today site visit (should NOT duplicate the lead.siteVisitDate notification)
+      {
+        id: 'fu-visit-today',
+        leadId: 'l-notif-1',
+        leadName: 'Aarav Joshi',
+        leadPhone: '+91 9823011111',
+        type: 'site_visit' as const,
+        dueDate: '2026-12-02',
+        time: '03:00 PM',
+        note: 'Kitchen & wardrobe laser measurement',
+        status: 'pending' as const,
+        assignedTo: 'user-3',
+      },
+      // Overdue call follow-up (yesterday)
+      {
+        id: 'fu-call-overdue',
+        leadId: 'l-notif-1',
+        leadName: 'Aarav Joshi',
+        leadPhone: '+91 9823011111',
+        type: 'call' as const,
+        dueDate: '2026-12-01',
+        time: '11:00 AM',
+        note: 'Confirm floor plan PDF',
+        status: 'pending' as const,
+        assignedTo: 'user-3',
+      },
+      // Completed follow-up (should be excluded)
+      {
+        id: 'fu-done',
+        leadId: 'l-notif-1',
+        leadName: 'Aarav Joshi',
+        leadPhone: '+91 9823011111',
+        type: 'call' as const,
+        dueDate: '2026-12-02',
+        note: 'Already completed',
+        status: 'done' as const,
+        assignedTo: 'user-3',
+      },
+      // Tomorrow follow-up
+      {
+        id: 'fu-quote-tmrw',
+        leadId: 'l-notif-1',
+        leadName: 'Aarav Joshi',
+        leadPhone: '+91 9823011111',
+        type: 'quote_followup' as const,
+        dueDate: '2026-12-03',
+        note: 'BOQ walkthrough call',
+        status: 'pending' as const,
+        assignedTo: 'user-3',
+      },
+    ];
+
+    const items = generateDateWiseNotifications({ leads, followUps, referenceDate: refDate });
+    expect(items.length).toBe(3); // Overdue call, Today site visit (deduped), Tomorrow quote
+    expect(items[0].dateBucket).toBe('overdue');
+    expect(items[0].dueDate).toBe('2026-12-01');
+    expect(items[1].dateBucket).toBe('today');
+    expect(items[1].type).toBe('site_visit');
+    expect(items[2].dateBucket).toBe('tomorrow');
+
+    // Verify notification store preserves read state across refresh cycles
+    const store = useNotificationStore.getState();
+    store.resetData();
+    store.refreshDateNotifications({ leads, followUps, referenceDate: refDate });
+    expect(useNotificationStore.getState().unreadCount()).toBe(3);
+
+    store.markAsRead(items[0].id);
+    expect(useNotificationStore.getState().unreadCount()).toBe(2);
+
+    store.refreshDateNotifications({ leads, followUps, referenceDate: refDate });
+    expect(useNotificationStore.getState().unreadCount()).toBe(2);
+  });
+});
+
 
 
 

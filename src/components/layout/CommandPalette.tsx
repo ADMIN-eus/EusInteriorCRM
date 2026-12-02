@@ -4,6 +4,9 @@ import { useUiStore } from '@/store/useUiStore';
 import { useLeadStore } from '@/store/useLeadStore';
 import { usePermission } from '@/hooks/usePermission';
 import { formatINR } from '@/lib/utils';
+import { smartSearchLeads } from '@/lib/smartLeadSearch';
+import { useAuthStore } from '@/store/useAuthStore';
+import { getStageConfig } from '@/lib/pipeline';
 import {
   Search,
   Plus,
@@ -24,6 +27,7 @@ import { MonogramAvatar } from '../leads/MonogramAvatar';
 export function CommandPalette() {
   const { commandPaletteOpen, setCommandPaletteOpen, setQuickAddModalOpen } = useUiStore();
   const leads = useLeadStore((s) => s.leads);
+  const users = useAuthStore((s) => s.users);
   const {
     isAdmin,
     canAccessDashboard,
@@ -71,16 +75,8 @@ export function CommandPalette() {
     ...(isAdmin ? [{ label: 'Studio Settings', icon: Settings, path: '/settings' }] : []),
   ];
 
-  const filteredLeads = query.trim()
-    ? leads
-        .filter(
-          (l) =>
-            l.name.toLowerCase().includes(query.toLowerCase()) ||
-            l.phone.includes(query) ||
-            l.locality.toLowerCase().includes(query.toLowerCase()) ||
-            l.leadCode.toLowerCase().includes(query.toLowerCase())
-        )
-        .slice(0, 5)
+  const filteredLeadMatches = query.trim()
+    ? smartSearchLeads(leads, query, users).slice(0, 8)
     : [];
 
   const handleSelectNav = (path: string) => {
@@ -112,9 +108,15 @@ export function CommandPalette() {
           <Search className="w-4 h-4 text-muted-text mr-3 shrink-0" />
           <input
             type="text"
-            placeholder="Type a lead name, locality, or command..."
+            placeholder="Smart search: name, phone/last 4 digits, locality, 3bhk, >40l, hot..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && filteredLeadMatches.length > 0) {
+                e.preventDefault();
+                handleSelectLead(filteredLeadMatches[0].lead.id);
+              }
+            }}
             autoFocus
             className="w-full bg-transparent text-ink placeholder:text-muted-text/60 text-sm focus:outline-none"
           />
@@ -144,13 +146,14 @@ export function CommandPalette() {
           </div>
 
           {/* Lead Matches */}
-          {filteredLeads.length > 0 && (
+          {filteredLeadMatches.length > 0 && (
             <div>
-              <div className="px-2 pb-1 text-[10px] uppercase font-semibold tracking-wider text-muted-text">
-                Matched Leads
+              <div className="px-2 pb-1 text-[10px] uppercase font-semibold tracking-wider text-muted-text flex items-center justify-between">
+                <span>Smart Lead Matches ({filteredLeadMatches.length})</span>
+                <span className="font-mono text-[9px] text-gold">↵ Enter opens top match</span>
               </div>
               <div className="space-y-0.5">
-                {filteredLeads.map((lead) => (
+                {filteredLeadMatches.map(({ lead, matchedFields }) => (
                   <button
                     key={lead.id}
                     onClick={() => handleSelectLead(lead.id)}
@@ -159,14 +162,18 @@ export function CommandPalette() {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <MonogramAvatar name={lead.name} stageId={lead.stage} size="sm" />
                       <div className="text-left truncate">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-medium truncate">{lead.name}</span>
                           <span className="text-[10px] text-muted-text font-mono">
                             {lead.leadCode}
                           </span>
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-gold/10 text-gold border border-gold/25 font-mono">
+                            {getStageConfig(lead.stage).name}
+                          </span>
                         </div>
                         <p className="text-[10px] text-muted-text truncate">
-                          {lead.locality} • {formatINR(lead.budget, true)}
+                          {lead.phone} • {lead.locality} • {formatINR(lead.budget, true)}
+                          {matchedFields.length > 0 ? ` • Matched: ${matchedFields.join(', ')}` : ''}
                         </p>
                       </div>
                     </div>

@@ -15,6 +15,10 @@ import { Toaster } from 'sonner';
 import { useIdleTimeout } from '@/hooks/useIdleTimeout';
 import { useSingleSession } from '@/hooks/useSingleSession';
 import { hydrateStoresFromDatabase, startRealtimeCloudSync } from '@/services/dataSyncService';
+import { useLeadStore } from '@/store/useLeadStore';
+import { useFollowUpStore } from '@/store/useFollowUpStore';
+import { useProjectStore } from '@/store/useProjectStore';
+import { useNotificationStore } from '@/store/useNotificationStore';
 
 export function AppLayout() {
   // Automatically logs out user to /login if inactive
@@ -43,6 +47,28 @@ export function AppLayout() {
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, []);
+
+  const leads = useLeadStore((s) => s.leads);
+  const followUps = useFollowUpStore((s) => s.followUps);
+  const projects = useProjectStore((s) => s.projects);
+  const refreshDateNotifications = useNotificationStore((s) => s.refreshDateNotifications);
+
+  // Continuously compute date-wise notifications whenever leads, follow-ups, or projects update
+  useEffect(() => {
+    refreshDateNotifications({ leads, followUps, projects });
+  }, [leads, followUps, projects, refreshDateNotifications]);
+
+  // Keep date notifications fresh across midnight date rollover
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      refreshDateNotifications({
+        leads: useLeadStore.getState().leads,
+        followUps: useFollowUpStore.getState().followUps,
+        projects: useProjectStore.getState().projects,
+      });
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [refreshDateNotifications]);
 
   const { googleSheetModalOpen, setGoogleSheetModalOpen } = useUiStore();
 
