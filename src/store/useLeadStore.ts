@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { Lead, Activity, StageId, LeadFilters } from '@/types';
 import { SEED_LEADS } from '@/data/seed';
 import { getPhaseForStage, getStageConfig } from '@/lib/pipeline';
+import { formatIndianPhoneInput } from '@/lib/utils';
 import { formatISO } from 'date-fns';
 import {
   fetchGoogleSheetLive,
@@ -125,8 +126,15 @@ export const useLeadStore = create<LeadState>()(
         const now = formatISO(new Date());
         const phase = getPhaseForStage(newLeadData.stage);
 
+        const normalizedPhone = formatIndianPhoneInput(newLeadData.phone) || newLeadData.phone;
+        const normalizedWhatsapp = newLeadData.whatsappNumber
+          ? formatIndianPhoneInput(newLeadData.whatsappNumber) || newLeadData.whatsappNumber
+          : undefined;
+
         const newLead: Lead = {
           ...newLeadData,
+          phone: normalizedPhone,
+          ...(normalizedWhatsapp ? { whatsappNumber: normalizedWhatsapp } : {}),
           id: `lead-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           leadCode,
           phase,
@@ -216,12 +224,20 @@ export const useLeadStore = create<LeadState>()(
 
       updateLead: (id: string, updates: Partial<Lead>, actorName = 'User') => {
         const now = formatISO(new Date());
+        const normalizedUpdates: Partial<Lead> = { ...updates };
+        if (typeof updates.phone === 'string') {
+          normalizedUpdates.phone = formatIndianPhoneInput(updates.phone) || updates.phone;
+        }
+        if (typeof updates.whatsappNumber === 'string' && updates.whatsappNumber.trim()) {
+          normalizedUpdates.whatsappNumber =
+            formatIndianPhoneInput(updates.whatsappNumber) || updates.whatsappNumber;
+        }
         set((state) => ({
           leads: state.leads.map((l) => {
             if (l.id !== id) return l;
-            const updated = { ...l, ...updates, updatedAt: now, lastActivityAt: now };
-            if (updates.stage && updates.stage !== l.stage) {
-              updated.phase = getPhaseForStage(updates.stage);
+            const updated = { ...l, ...normalizedUpdates, updatedAt: now, lastActivityAt: now };
+            if (normalizedUpdates.stage && normalizedUpdates.stage !== l.stage) {
+              updated.phase = getPhaseForStage(normalizedUpdates.stage);
             }
             return updated;
           }),

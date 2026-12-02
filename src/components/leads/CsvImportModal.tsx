@@ -4,7 +4,7 @@ import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { usePermission } from '@/hooks/usePermission';
 import { Lead, PropertyType, StageId, LeadTemperature } from '@/types';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, formatIndianPhoneInput } from '@/lib/utils';
 import {
   parseExcelOrCsvFile,
   downloadSampleExcelTemplate,
@@ -111,7 +111,7 @@ export function CsvImportModal({ isOpen, onClose }: CsvImportModalProps) {
 
       const newLead = addLead({
         name: row.clientName,
-        phone: row.phoneNumber,
+        phone: formatIndianPhoneInput(row.phoneNumber) || row.phoneNumber,
         email,
         city: 'Pune',
         locality: row.location || 'Pune',

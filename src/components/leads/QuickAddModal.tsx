@@ -8,7 +8,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { X, Sparkles, AlertCircle, Check, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn, formatIndianPhoneInput, isValidIndianPhone } from '@/lib/utils';
+import { cn, extractIndianPhoneDigits, formatIndianPhoneInput, isValidIndianPhone } from '@/lib/utils';
 import { addDays, formatISO } from 'date-fns';
 
 const SOURCES: LeadSource[] = [
@@ -88,9 +88,11 @@ export function QuickAddModal() {
   const [notes, setNotes] = useState('');
 
   const handlePhoneChange = (valStr: string) => {
-    const formatted = formatIndianPhoneInput(valStr);
-    setPhone(formatted);
+    const digits = extractIndianPhoneDigits(valStr);
+    setPhone(digits ? `+91 ${digits}` : '');
   };
+
+  const phoneDigitsOnly = extractIndianPhoneDigits(phone);
 
   const handleManualBudgetChange = (valStr: string) => {
     setManualBudgetInput(valStr);
@@ -287,21 +289,52 @@ export function QuickAddModal() {
                     required
                     autoFocus
                   />
-                  <Input
-                    label="Phone Number (+91 & 10 digits only) *"
-                    placeholder="+91 9876543210"
-                    value={phone}
-                    onChange={(e) => handlePhoneChange(e.target.value)}
-                    error={
-                      phone && !isValidIndianPhone(phone)
-                        ? 'Must be +91 followed by 10 digits only'
-                        : duplicate
-                        ? 'Potential duplicate phone number detected'
-                        : undefined
-                    }
-                    maxLength={15}
-                    required
-                  />
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                        Phone Number (+91 &amp; 10 digits) *
+                      </label>
+                      <span
+                        className={cn(
+                          'text-[10px] font-mono font-bold',
+                          phoneDigitsOnly.length === 10
+                            ? 'text-emerald-400'
+                            : phoneDigitsOnly.length > 0
+                              ? 'text-status-ochre'
+                              : 'text-muted-text'
+                        )}
+                      >
+                        {phoneDigitsOnly.length}/10 digits
+                      </span>
+                    </div>
+                    <div
+                      className={cn(
+                        'flex items-center h-10 rounded-input border bg-surface overflow-hidden focus-within:border-bronze',
+                        phoneDigitsOnly.length > 0 && !isValidIndianPhone(phone)
+                          ? 'border-status-clay'
+                          : 'border-border'
+                      )}
+                    >
+                      <span className="px-3 h-full flex items-center bg-surface-subtle border-r border-border text-xs font-mono font-bold text-ink select-none shrink-0">
+                        +91
+                      </span>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        placeholder="9876543210"
+                        value={phoneDigitsOnly}
+                        onChange={(e) => handlePhoneChange(e.target.value)}
+                        maxLength={10}
+                        required
+                        className="flex-1 h-full px-3 bg-transparent text-xs font-mono text-ink placeholder:text-muted-text/60 focus:outline-none"
+                      />
+                    </div>
+                    {phoneDigitsOnly.length > 0 && !isValidIndianPhone(phone) ? (
+                      <span className="text-[10px] text-status-clay">Enter exactly 10 digits after +91</span>
+                    ) : duplicate ? (
+                      <span className="text-[10px] text-status-ochre">Potential duplicate phone number detected</span>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -521,21 +554,52 @@ export function QuickAddModal() {
                       autoFocus
                     />
                     <div className="grid grid-cols-2 gap-3">
-                      <Input
-                        label="Phone Number (+91 & 10 digits only) *"
-                        placeholder="+91 9876543210"
-                        value={phone}
-                        onChange={(e) => handlePhoneChange(e.target.value)}
-                        error={
-                          phone && !isValidIndianPhone(phone)
-                            ? 'Must be +91 followed by 10 digits only'
-                            : duplicate
-                            ? 'Potential duplicate phone number detected'
-                            : undefined
-                        }
-                        maxLength={15}
-                        required
-                      />
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                            Phone (+91 &amp; 10 digits) *
+                          </label>
+                          <span
+                            className={cn(
+                              'text-[10px] font-mono font-bold',
+                              phoneDigitsOnly.length === 10
+                                ? 'text-emerald-400'
+                                : phoneDigitsOnly.length > 0
+                                  ? 'text-status-ochre'
+                                  : 'text-muted-text'
+                            )}
+                          >
+                            {phoneDigitsOnly.length}/10
+                          </span>
+                        </div>
+                        <div
+                          className={cn(
+                            'flex items-center h-10 rounded-input border bg-surface overflow-hidden focus-within:border-bronze',
+                            phoneDigitsOnly.length > 0 && !isValidIndianPhone(phone)
+                              ? 'border-status-clay'
+                              : 'border-border'
+                          )}
+                        >
+                          <span className="px-2.5 h-full flex items-center bg-surface-subtle border-r border-border text-xs font-mono font-bold text-ink select-none shrink-0">
+                            +91
+                          </span>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            placeholder="9876543210"
+                            value={phoneDigitsOnly}
+                            onChange={(e) => handlePhoneChange(e.target.value)}
+                            maxLength={10}
+                            required
+                            className="flex-1 h-full px-2.5 bg-transparent text-xs font-mono text-ink placeholder:text-muted-text/60 focus:outline-none min-w-0"
+                          />
+                        </div>
+                        {phoneDigitsOnly.length > 0 && !isValidIndianPhone(phone) ? (
+                          <span className="text-[10px] text-status-clay">Enter 10 digits</span>
+                        ) : duplicate ? (
+                          <span className="text-[10px] text-status-ochre">Duplicate phone detected</span>
+                        ) : null}
+                      </div>
                       <Input
                         label="Email Address"
                         type="email"
@@ -859,9 +923,15 @@ export function QuickAddModal() {
                     variant="primary"
                     size="sm"
                     onClick={() => {
-                      if (step === 1 && (!name || !phone)) {
-                        toast.error('Name and Phone are required to proceed');
-                        return;
+                      if (step === 1) {
+                        if (!name.trim() || !phone.trim()) {
+                          toast.error('Name and Phone are required to proceed');
+                          return;
+                        }
+                        if (!isValidIndianPhone(phone)) {
+                          toast.error('Phone number must have +91 and strictly 10 digits only');
+                          return;
+                        }
                       }
                       setStep((s) => (s + 1) as any);
                     }}

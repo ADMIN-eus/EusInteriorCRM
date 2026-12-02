@@ -1046,7 +1046,7 @@ describe('14. Live Google Sheet Synchronization & Webhook Lead Dispatch Engine',
 
 describe('15. Phone Number Strict Indian Formatting (+91 and 10 Digits Only) & Dynamic Lead Types', () => {
   test('formatIndianPhoneInput ensures strictly +91 prefix and limits to 10 digits', async () => {
-    const { formatIndianPhoneInput, isValidIndianPhone } = await import('@/lib/utils');
+    const { extractIndianPhoneDigits, formatIndianPhoneInput, isValidIndianPhone } = await import('@/lib/utils');
 
     // Test raw 10 digits
     expect(formatIndianPhoneInput('9876543210')).toBe('+91 9876543210');
@@ -1056,20 +1056,32 @@ describe('15. Phone Number Strict Indian Formatting (+91 and 10 Digits Only) & D
     expect(formatIndianPhoneInput('+91 9876543210')).toBe('+91 9876543210');
     expect(isValidIndianPhone('+91 9876543210')).toBe(true);
 
-    // Test with 91 prefix without plus
+    // Test number starting with 91 after +91 prefix
+    expect(formatIndianPhoneInput('+91 9123456789')).toBe('+91 9123456789');
+    expect(isValidIndianPhone('+91 9123456789')).toBe(true);
+
+    // Test clearing back down to +91 does NOT treat "91" as digits
+    expect(formatIndianPhoneInput('+91')).toBe('');
+    expect(formatIndianPhoneInput('+91 ')).toBe('');
+    expect(extractIndianPhoneDigits('+91')).toBe('');
+
+    // Test with 91 prefix without plus or leading trunk 0
     expect(formatIndianPhoneInput('919876543210')).toBe('+91 9876543210');
     expect(isValidIndianPhone('919876543210')).toBe(true);
+    expect(formatIndianPhoneInput('09876543210')).toBe('+91 9876543210');
 
     // Test partial typing
     expect(formatIndianPhoneInput('98765')).toBe('+91 98765');
     expect(isValidIndianPhone('98765')).toBe(false);
 
-    // Test truncation of excess digits beyond 10
+    // Test truncation of excess digits beyond 10 (including +91 11 digits)
     expect(formatIndianPhoneInput('9876543210999')).toBe('+91 9876543210');
+    expect(formatIndianPhoneInput('+91 83761828778')).toBe('+91 8376182877');
 
     // Test invalid lengths
     expect(isValidIndianPhone('+91 987654321')).toBe(false); // 9 digits
     expect(isValidIndianPhone('+91 98765432101')).toBe(false); // 11 digits
+    expect(isValidIndianPhone('+91 83761828778')).toBe(false); // 11 digits
     expect(isValidIndianPhone('')).toBe(false);
   });
 

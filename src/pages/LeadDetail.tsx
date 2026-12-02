@@ -8,7 +8,7 @@ import { useProjectStore } from '@/store/useProjectStore';
 import { usePermission } from '@/hooks/usePermission';
 import { StageId, ActivityType } from '@/types';
 import { STAGES, getStageConfig, getNextStage } from '@/lib/pipeline';
-import { formatINR, daysSince, formatDateTime } from '@/lib/utils';
+import { formatINR, daysSince, formatDateTime, extractIndianPhoneDigits, formatIndianPhoneInput, isValidIndianPhone } from '@/lib/utils';
 import { useUiStore } from '@/store/useUiStore';
 import { MonogramAvatar } from '@/components/leads/MonogramAvatar';
 import { TemperatureBadge, StageBadge } from '@/components/leads/StageBadges';
@@ -108,6 +108,10 @@ export function LeadDetail() {
   // Quick Note inline form
   const [quickNoteText, setQuickNoteText] = useState('');
   const [showNoteInput, setShowNoteInput] = useState(false);
+
+  // Inline phone edit state (strictly +91 & 10 digits)
+  const [isEditingPhone, setIsEditingPhone] = useState(false);
+  const [phoneDigitsDraft, setPhoneDigitsDraft] = useState('');
 
   // Quick Schedule Follow-up modal
   const [showFollowUpModal, setShowFollowUpModal] = useState(false);
@@ -365,6 +369,83 @@ export function LeadDetail() {
               <p className="text-xs sm:text-sm text-muted-text mt-1">
                 {lead.propertyType} • {lead.carpetArea} sq ft • {lead.locality}, {lead.city}
               </p>
+
+              {/* Phone Display & Inline Strictly-10-Digit Editor */}
+              <div className="flex flex-wrap items-center gap-2 mt-2">
+                {!isEditingPhone ? (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-ink bg-surface-subtle border border-border/80 px-2.5 py-1 rounded-input">
+                      <Phone className="w-3 h-3 text-bronze" />
+                      <span>{lead.phone}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhoneDigitsDraft(extractIndianPhoneDigits(lead.phone));
+                        setIsEditingPhone(true);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-text hover:text-gold transition-colors px-2 py-1 rounded hover:bg-surface-subtle"
+                      title="Edit lead phone number (+91 & 10 digits only)"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                      <span>Edit Number</span>
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center h-8 rounded-input border border-bronze bg-surface overflow-hidden">
+                      <span className="px-2 h-full flex items-center bg-surface-subtle border-r border-border text-[11px] font-mono font-bold text-ink select-none">
+                        +91
+                      </span>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={phoneDigitsDraft}
+                        onChange={(e) => setPhoneDigitsDraft(extractIndianPhoneDigits(e.target.value))}
+                        placeholder="9876543210"
+                        className="w-28 h-full px-2 bg-transparent text-xs font-mono text-ink focus:outline-none"
+                        autoFocus
+                      />
+                    </div>
+                    <span
+                      className={cn(
+                        'text-[10px] font-mono font-bold',
+                        phoneDigitsDraft.length === 10 ? 'text-emerald-400' : 'text-status-ochre'
+                      )}
+                    >
+                      {phoneDigitsDraft.length}/10
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      className="h-8 px-2.5 text-[11px]"
+                      onClick={() => {
+                        const formatted = formatIndianPhoneInput(phoneDigitsDraft);
+                        if (!isValidIndianPhone(formatted)) {
+                          toast.error('Phone number must be +91 followed by strictly 10 digits.');
+                          return;
+                        }
+                        updateLead(lead.id, { phone: formatted }, currentUser.name);
+                        setIsEditingPhone(false);
+                        toast.success(`Updated phone number to ${formatted}`);
+                      }}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-2.5 text-[11px]"
+                      onClick={() => setIsEditingPhone(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 

@@ -171,27 +171,49 @@ export function numberToIndianWords(num: number): string {
 }
 
 /**
+ * Extracts strictly up to 10 Indian mobile digits from user input/paste,
+ * stripping +91, 91 country prefix, or leading 0 without mistaking +91 itself for digits.
+ */
+export function extractIndianPhoneDigits(raw: string): string {
+  if (!raw) return '';
+  const trimmed = String(raw).trim();
+  const hasPlus91 = trimmed.startsWith('+91');
+  const withoutPlus91 = hasPlus91 ? trimmed.slice(3) : trimmed;
+
+  let digits = withoutPlus91.replace(/[^0-9]/g, '');
+  if (!hasPlus91 && digits.startsWith('91') && digits.length > 10) {
+    digits = digits.slice(2);
+  }
+  if (digits.length > 10 && digits.startsWith('0')) {
+    digits = digits.replace(/^0+/, '');
+  }
+  return digits.slice(0, 10);
+}
+
+/**
  * Formats a phone input to strictly +91 followed by up to 10 digits only
  */
 export function formatIndianPhoneInput(raw: string): string {
-  if (!raw) return '';
-  let digits = raw.replace(/[^0-9]/g, '');
-  if (digits.startsWith('91') && digits.length > 10) {
-    digits = digits.slice(2);
-  }
-  const tenDigits = digits.slice(0, 10);
+  const tenDigits = extractIndianPhoneDigits(raw);
   if (!tenDigits) return '';
   return `+91 ${tenDigits}`;
 }
 
 /**
- * Validates that a phone number has +91 and strictly 10 digits
+ * Validates that a phone number has +91 and strictly 10 digits (rejects <10 or >10 digits)
  */
 export function isValidIndianPhone(phone: string): boolean {
   if (!phone) return false;
-  let digits = phone.replace(/[^0-9]/g, '');
-  if (digits.startsWith('91') && digits.length > 10) {
+  const trimmed = String(phone).trim();
+  const hasPlus91 = trimmed.startsWith('+91');
+  const withoutPlus91 = hasPlus91 ? trimmed.slice(3) : trimmed;
+
+  let digits = withoutPlus91.replace(/[^0-9]/g, '');
+  if (!hasPlus91 && digits.startsWith('91') && digits.length > 10) {
     digits = digits.slice(2);
+  }
+  if (digits.length > 10 && digits.startsWith('0')) {
+    digits = digits.replace(/^0+/, '');
   }
   return digits.length === 10;
 }
