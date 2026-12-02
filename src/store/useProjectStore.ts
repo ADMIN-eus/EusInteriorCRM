@@ -4,7 +4,7 @@ import { Project, ProjectMilestone, PaymentScheduleItem, SiteUpdate, DailyWorkLo
 import { SEED_PROJECTS } from '@/data/seed';
 import { formatISO } from 'date-fns';
 import { saveProjectToDb } from '@/services/db';
-import { pushProjectToSupabase } from '@/services/supabaseService';
+import { pushProjectToMongo } from '@/services/mongoService';
 import { auditLog } from '@/store/useAuditStore';
 
 interface ProjectState {
@@ -30,7 +30,7 @@ export const useProjectStore = create<ProjectState>()(
           projects: [project, ...state.projects],
         }));
         saveProjectToDb(project).catch(() => {});
-        pushProjectToSupabase(project).catch(() => {});
+        pushProjectToMongo(project).catch(() => {});
       },
 
       getProjectById: (id) => {
@@ -64,7 +64,7 @@ export const useProjectStore = create<ProjectState>()(
               status: progressPercent === 100 ? ('completed' as const) : progressPercent >= 80 ? ('handover_ready' as const) : ('execution' as const),
             };
             saveProjectToDb(updatedProject).catch(() => {});
-            pushProjectToSupabase(updatedProject).catch(() => {});
+            pushProjectToMongo(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));
@@ -95,7 +95,7 @@ export const useProjectStore = create<ProjectState>()(
               totalPaid,
             };
             saveProjectToDb(updatedProject).catch(() => {});
-            pushProjectToSupabase(updatedProject).catch(() => {});
+            pushProjectToMongo(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));
@@ -112,7 +112,7 @@ export const useProjectStore = create<ProjectState>()(
               ),
             };
             saveProjectToDb(updatedProject).catch(() => {});
-            pushProjectToSupabase(updatedProject).catch(() => {});
+            pushProjectToMongo(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));
@@ -131,7 +131,7 @@ export const useProjectStore = create<ProjectState>()(
               siteUpdates: [newUpdate, ...p.siteUpdates],
             };
             saveProjectToDb(updatedProject).catch(() => {});
-            pushProjectToSupabase(updatedProject).catch(() => {});
+            pushProjectToMongo(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));
@@ -153,7 +153,7 @@ export const useProjectStore = create<ProjectState>()(
               dailyWorkLogs: [newDailyLog, ...(p.dailyWorkLogs || [])],
             };
             saveProjectToDb(updatedProject).catch(() => {});
-            pushProjectToSupabase(updatedProject).catch(() => {});
+            pushProjectToMongo(updatedProject).catch(() => {});
             return updatedProject;
           }),
         }));

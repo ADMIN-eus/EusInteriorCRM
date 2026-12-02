@@ -29,7 +29,7 @@ export function Login() {
   const [isLoading, setIsLoading] = useState(false);
   const [lockoutSecs, setLockoutSecs] = useState<number>(0);
 
-  // Sync latest team accounts from IndexedDB & Supabase before login
+  // Sync latest team accounts from IndexedDB & MongoDB Atlas before login
   useEffect(() => {
     syncUsersWithDatabase().catch(() => {});
   }, []);

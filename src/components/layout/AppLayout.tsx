@@ -23,7 +23,7 @@ export function AppLayout() {
   // Enforces single-device login per user account (auto-terminates older sessions on concurrent login)
   useSingleSession();
 
-  // Initialize IndexedDB + Supabase bidirectional hydration, WebSocket Realtime sync, and periodic refresh
+  // Initialize IndexedDB + MongoDB Atlas bidirectional hydration, cross-tab sync, and 3s version polling
   useEffect(() => {
     hydrateStoresFromDatabase().catch(() => {});
     const stopRealtime = startRealtimeCloudSync();
@@ -34,18 +34,11 @@ export function AppLayout() {
       }
     };
 
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        hydrateStoresFromDatabase().catch(() => {});
-      }
-    }, 15000);
-
     window.addEventListener('focus', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
       stopRealtime();
-      window.clearInterval(interval);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };

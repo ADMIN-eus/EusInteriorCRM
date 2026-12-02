@@ -1127,82 +1127,29 @@ describe('15. Phone Number Strict Indian Formatting (+91 and 10 Digits Only) & D
     expect(customTypeLead.propertyType).toBe('Banglow');
   });
 
-  test('Supabase service config purges decommissioned host and detects active project', async () => {
-    const { getSupabaseConfig, STORAGE_KEY_URL, STORAGE_KEY_ANON } = await import('@/services/supabaseService');
-
-    // Simulate old decommissioned host in localStorage
-    localStorage.setItem(STORAGE_KEY_URL, 'https://hwmaoykyofjdrjzzuprg.supabase.co');
-    localStorage.setItem(STORAGE_KEY_ANON, 'old_key');
-
-    const config = getSupabaseConfig();
-    expect(config.url).not.toContain('hwmaoykyofjdrjzzuprg');
-    expect(localStorage.getItem(STORAGE_KEY_URL)).toBeNull();
+  test('mongoService exports full collection sync & deletion tombstone helpers', async () => {
+    const mongo = await import('@/services/mongoService');
+    expect(typeof mongo.checkMongoHealth).toBe('function');
+    expect(typeof mongo.getMongoSyncVersion).toBe('function');
+    expect(typeof mongo.pullAllFromMongo).toBe('function');
+    expect(typeof mongo.pushAllToMongo).toBe('function');
+    expect(typeof mongo.pushLeadToMongo).toBe('function');
+    expect(typeof mongo.deleteLeadFromMongo).toBe('function');
+    expect(typeof mongo.pushActivityToMongo).toBe('function');
+    expect(typeof mongo.pushFollowUpToMongo).toBe('function');
+    expect(typeof mongo.pushProjectToMongo).toBe('function');
+    expect(typeof mongo.pushQuotationToMongo).toBe('function');
+    expect(typeof mongo.pushAuditLogToMongo).toBe('function');
+    expect(typeof mongo.pushLoginEventToMongo).toBe('function');
+    expect(typeof mongo.recordDeletionTombstonesInMongo).toBe('function');
+    expect(typeof mongo.subscribeLocalTabSync).toBe('function');
+    expect(mongo.isSystemUserId('guest')).toBe(true);
+    expect(mongo.isSystemUserId('sys-audit')).toBe(true);
+    expect(mongo.isSystemUserId('user-1')).toBe(false);
   });
 });
 
 describe('16. Cloud Sync Persistence & Date/Sheet Hardening', () => {
-  test('mapLeadToRow sanitizes non-SQL free-text dates like Immediate to null', async () => {
-    const { mapLeadToRow } = await import('@/services/supabaseService');
-    const row = mapLeadToRow({
-      id: 'lead-date-test-1',
-      leadCode: 'EUS-9001',
-      name: 'Date Test Client',
-      phone: '+91 9876543210',
-      email: 'test@example.com',
-      city: 'Pune',
-      locality: 'Baner',
-      source: 'Channel Partner',
-      propertyType: '3 BHK',
-      carpetArea: 1500,
-      projectType: 'Full Home',
-      budget: 3500000,
-      expectedPossessionDate: 'Immediate',
-      expectedStartDate: 'Next Month',
-      stylePreference: ['Minimalist'],
-      temperature: 'hot',
-      stage: 'new_lead',
-      phase: 'enquiry',
-      assignedTo: 'user-1',
-      createdAt: '2026-12-01T10:00:00.000Z',
-      updatedAt: '2026-12-01T10:00:00.000Z',
-      lastActivityAt: '2026-12-01T10:00:00.000Z',
-      expectedValue: 3500000,
-      winProbability: 70,
-      tags: [],
-    });
-
-    expect(row.expected_possession_date).toBeNull();
-    expect(row.expected_start_date).toBeNull();
-
-    const isoRow = mapLeadToRow({
-      id: 'lead-date-test-2',
-      leadCode: 'EUS-9002',
-      name: 'ISO Date Client',
-      phone: '+91 9876543211',
-      email: 'test2@example.com',
-      city: 'Pune',
-      locality: 'Wakad',
-      source: 'Website',
-      propertyType: '2 BHK',
-      carpetArea: 1100,
-      projectType: 'Full Home',
-      budget: 2500000,
-      expectedPossessionDate: '2027-01-15T00:00:00.000Z',
-      stylePreference: [],
-      temperature: 'warm',
-      stage: 'new_lead',
-      phase: 'enquiry',
-      assignedTo: 'user-1',
-      createdAt: '2026-12-01T10:00:00.000Z',
-      updatedAt: '2026-12-01T10:00:00.000Z',
-      lastActivityAt: '2026-12-01T10:00:00.000Z',
-      expectedValue: 2500000,
-      winProbability: 50,
-      tags: [],
-    });
-    expect(isoRow.expected_possession_date).toBe('2027-01-15');
-  });
-
   test('importSheetLeads preserves CRM-created leads with lead- prefix IDs', async () => {
     const { useLeadStore } = await import('@/store/useLeadStore');
     const store = useLeadStore.getState();
@@ -1247,60 +1194,36 @@ describe('16. Cloud Sync Persistence & Date/Sheet Hardening', () => {
   });
 });
 
-describe('17. Vercel SPA Routing & User Database Sync', () => {
-  test('vercel.json configures SPA rewrite to /index.html so page refresh never returns 404', async () => {
+describe('17. Vercel API + SPA Routing & MongoDB Atlas Serverless Handler', () => {
+  test('vercel.json routes /api/* to serverless functions while rewriting SPA routes to /index.html', async () => {
     const fs = await import('fs');
     const raw = fs.readFileSync('vercel.json', 'utf8');
     const parsed = JSON.parse(raw);
     expect(Array.isArray(parsed.rewrites)).toBe(true);
-    expect(parsed.rewrites[0]).toEqual({ source: '/(.*)', destination: '/index.html' });
+    expect(parsed.rewrites[0]).toEqual({ source: '/((?!api/).*)', destination: '/index.html' });
   });
 
-  test('mapUserToRow and mapRowToUser round-trip credentials without leaking _auth into permissions', async () => {
-    const { mapUserToRow, mapRowToUser } = await import('@/services/supabaseService');
-    const sampleUser = {
-      id: 'user-test-sync',
-      name: 'Riya Verma',
-      username: 'riya',
-      password: 'secret-password',
-      requireOtp: false,
-      email: 'riya@eusinterior.in',
-      role: 'designer' as const,
-      phone: '+91 9876543210',
-      target: 15000000,
-      achieved: 5000000,
-      title: 'Senior Designer',
-      status: 'active' as const,
-      joinedAt: '2026-06-01',
-      permissions: {
-        canViewAllLeads: false,
-        canCreateLeads: true,
-        canEditLeads: true,
-        canDeleteLeads: false,
-        canReassignLeads: false,
-        canApproveDiscounts: false,
-        maxDiscountPercent: 5,
-        canManageTeam: false,
-        canConfigureSheets: false,
-        canExportData: false,
-        canViewFinancials: false,
-      },
-    };
-
-    const row = mapUserToRow(sampleUser);
-    expect(row.id).toBe('user-test-sync');
-    expect(row.permissions._auth.username).toBe('riya');
-
-    const mappedBack = mapRowToUser(row);
-    expect(mappedBack.username).toBe('riya');
-    expect(mappedBack.password).toBe('secret-password');
-    expect(mappedBack.requireOtp).toBe(false);
-    expect(mappedBack.permissions?.canCreateLeads).toBe(true);
-    expect((mappedBack.permissions as any)?._auth).toBeUndefined();
+  test('api/mongo.ts supports all CRM collections including deletion_tombstones and login_events', async () => {
+    const { ALLOWED_COLLECTIONS } = await import('../../api/mongo');
+    const expected = [
+      'users',
+      'leads',
+      'activities',
+      'follow_ups',
+      'quotations',
+      'projects',
+      'audit_logs',
+      'login_events',
+      'deletion_tombstones',
+      'app_settings',
+    ];
+    for (const col of expected) {
+      expect(ALLOWED_COLLECTIONS.has(col)).toBe(true);
+    }
   });
 });
 
-describe('18. Unified Supabase Real-Time Sync, Tombstones, Login Telemetry & Shared Visibility', () => {
+describe('18. Unified MongoDB Atlas Real-Time Sync, Tombstones & Shared Visibility', () => {
   test('all default studio users share unified pipeline visibility (canViewAllLeads: true) while keeping sales restrictions', async () => {
     const { SEED_USERS } = await import('@/data/seed');
     expect(SEED_USERS.length).toBeGreaterThanOrEqual(7);
@@ -1314,46 +1237,12 @@ describe('18. Unified Supabase Real-Time Sync, Tombstones, Login Telemetry & Sha
     }
   });
 
-  test('supabaseService exports audit logs, login telemetry, deletion tombstones, and full realtime sync', async () => {
-    const sb = await import('@/services/supabaseService');
-    expect(typeof sb.pushAuditLogToSupabase).toBe('function');
-    expect(typeof sb.fetchAuditLogsFromSupabase).toBe('function');
-    expect(typeof sb.pushLoginEventToSupabase).toBe('function');
-    expect(typeof sb.fetchLoginEventsFromSupabase).toBe('function');
-    expect(typeof sb.recordDeletionTombstones).toBe('function');
-    expect(typeof sb.fetchDeletionTombstones).toBe('function');
-    expect(typeof sb.subscribeToSupabaseRealtime).toBe('function');
-    expect(sb.isSystemUserId('sys-audit-logs')).toBe(true);
-    expect(sb.isSystemUserId('user-1')).toBe(false);
-
-    // Verify dailyWorkLogs round-trip inside mapRowToProject cleanly without polluting siteUpdates
-    const mappedProj = sb.mapRowToProject({
-      id: 'proj-rt-1',
-      lead_id: 'lead-1',
-      lead_code: 'EUS-2401',
-      client_name: 'Realtime Client',
-      contract_value: 2500000,
-      status: 'execution',
-      progress_percent: 40,
-      site_updates: [
-        { id: 'su-1', date: '2026-12-01', phase: 'Site', note: 'Wiring done', engineerName: 'Rahul' },
-        { id: '__daily_work_logs__', items: [{ id: 'dwl-1', date: '2026-12-01', engineerName: 'Rahul', workDescription: 'Modular carcass installed', progressPercent: 40 }] },
-      ],
-    });
-    expect(mappedProj.siteUpdates.length).toBe(1);
-    expect(mappedProj.dailyWorkLogs?.length).toBe(1);
-    expect(mappedProj.dailyWorkLogs?.[0].workDescription).toBe('Modular carcass installed');
-
-    // Verify both schema SQL scripts have idempotent policies, REPLICA IDENTITY FULL, and public.users in realtime
-    const { SUPABASE_SCHEMA_SQL } = await import('@/services/supabaseSchemaSql');
+  test('package.json uses mongodb and removes @supabase/supabase-js completely', async () => {
     const fs = await import('fs');
-    const diskSql = fs.readFileSync(new URL('../../supabase/schema.sql', import.meta.url), 'utf-8');
-    for (const sql of [SUPABASE_SCHEMA_SQL, diskSql]) {
-      expect(sql).toContain('DROP POLICY IF EXISTS');
-      expect(sql).toContain('REPLICA IDENTITY FULL');
-      expect(sql).toContain("tablename = 'users'");
-      expect(sql).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE public.users');
-    }
+    const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+    expect(Boolean(pkg.dependencies?.mongodb)).toBe(true);
+    expect(pkg.dependencies?.['@supabase/supabase-js']).toBeUndefined();
+    expect(pkg.devDependencies?.['@supabase/supabase-js']).toBeUndefined();
   });
 });
 

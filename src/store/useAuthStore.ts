@@ -5,12 +5,11 @@ import { SEED_USERS } from '@/data/seed';
 import { auditLog } from '@/store/useAuditStore';
 import { saveUserToDb, saveUsersToDb, deleteUserFromDb } from '@/services/db';
 import {
-  pushUserToSupabase,
-  pushAllUsersToSupabase,
-  deleteUserFromSupabase,
-  pushLoginEventToSupabase,
-  recordDeletionTombstones,
-} from '@/services/supabaseService';
+  pushUserToMongo,
+  pushAllUsersToMongo,
+  deleteUserFromMongo,
+  pushLoginEventToMongo,
+} from '@/services/mongoService';
 
 export interface ActiveOtpState {
   code: string;
@@ -206,8 +205,8 @@ export const useAuthStore = create<AuthState>()(
         });
 
         saveUserToDb(updatedUser).catch(() => {});
-        pushUserToSupabase(updatedUser).catch(() => {});
-        pushLoginEventToSupabase({
+        pushUserToMongo(updatedUser).catch(() => {});
+        pushLoginEventToMongo({
           id: `login-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           eventType: 'login_success',
           userId: user.id,
@@ -234,7 +233,7 @@ export const useAuthStore = create<AuthState>()(
             actorName: user.name,
             actorRole: user.role,
           });
-          pushLoginEventToSupabase({
+          pushLoginEventToMongo({
             id: `logout-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             eventType: 'logout',
             userId: user.id,
@@ -443,7 +442,7 @@ export const useAuthStore = create<AuthState>()(
               metadata: { failedAttempts: newFailed, lockoutDurationMs: lockoutDuration },
             });
 
-            pushLoginEventToSupabase({
+            pushLoginEventToMongo({
               id: `lockout-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
               eventType: 'lockout_triggered',
               usernameOrIdentifier: cleanInput,
@@ -473,7 +472,7 @@ export const useAuthStore = create<AuthState>()(
             metadata: { identifier: cleanInput, remainingAttempts: remaining },
           });
 
-          pushLoginEventToSupabase({
+          pushLoginEventToMongo({
             id: `fail-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             eventType: 'login_failed',
             usernameOrIdentifier: cleanInput,
@@ -522,7 +521,7 @@ export const useAuthStore = create<AuthState>()(
         const updatedUser = get().users.find((u) => u.id === userId);
         if (updatedUser) {
           saveUserToDb(updatedUser).catch(() => {});
-          pushUserToSupabase(updatedUser).catch(() => {});
+          pushUserToMongo(updatedUser).catch(() => {});
         }
       },
 
@@ -555,7 +554,7 @@ export const useAuthStore = create<AuthState>()(
           users: [...state.users, newUser],
         }));
         saveUserToDb(newUser).catch(() => {});
-        pushUserToSupabase(newUser).catch(() => {});
+        pushUserToMongo(newUser).catch(() => {});
         return newUser;
       },
 
@@ -576,7 +575,7 @@ export const useAuthStore = create<AuthState>()(
         const updatedUser = get().users.find((u) => u.id === id);
         if (updatedUser) {
           saveUserToDb(updatedUser).catch(() => {});
-          pushUserToSupabase(updatedUser).catch(() => {});
+          pushUserToMongo(updatedUser).catch(() => {});
         }
       },
 
@@ -597,8 +596,7 @@ export const useAuthStore = create<AuthState>()(
           currentUser: newCurrent,
         }));
         deleteUserFromDb(id).catch(() => {});
-        deleteUserFromSupabase(id).catch(() => {});
-        recordDeletionTombstones('users', [id]).catch(() => {});
+        deleteUserFromMongo(id).catch(() => {});
         return true;
       },
 
@@ -626,7 +624,7 @@ export const useAuthStore = create<AuthState>()(
         const updatedUser = get().users.find((u) => u.id === id);
         if (updatedUser) {
           saveUserToDb(updatedUser).catch(() => {});
-          pushUserToSupabase(updatedUser).catch(() => {});
+          pushUserToMongo(updatedUser).catch(() => {});
         }
       },
 
@@ -659,14 +657,14 @@ export const useAuthStore = create<AuthState>()(
         const updatedUser = get().users.find((u) => u.id === id);
         if (updatedUser) {
           saveUserToDb(updatedUser).catch(() => {});
-          pushUserToSupabase(updatedUser).catch(() => {});
+          pushUserToMongo(updatedUser).catch(() => {});
         }
       },
 
       resetUsers: () => {
         set({ users: SEED_USERS, currentUser: UNVERIFIED_GUEST, isAuthenticated: false });
         saveUsersToDb(SEED_USERS).catch(() => {});
-        pushAllUsersToSupabase(SEED_USERS).catch(() => {});
+        pushAllUsersToMongo(SEED_USERS).catch(() => {});
       },
     }),
     {

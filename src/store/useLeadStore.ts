@@ -10,12 +10,12 @@ import {
   GoogleSheetSyncResult,
 } from '@/services/googleSheetService';
 import {
-  pushLeadToSupabase,
-  pushLeadToSupabaseDetailed,
-  deleteLeadFromSupabase,
-  pushActivityToSupabase,
-  recordDeletionTombstones,
-} from '@/services/supabaseService';
+  pushLeadToMongo,
+  deleteLeadFromMongo,
+  deleteLeadsFromMongo,
+  clearLeadsInMongo,
+  pushActivityToMongo,
+} from '@/services/mongoService';
 import { toast } from 'sonner';
 import {
   saveLeadToDb,
@@ -139,7 +139,7 @@ export const useLeadStore = create<LeadState>()(
           leads: [newLead, ...state.leads],
         }));
 
-        // Log creation activity locally first (wait for lead row in Supabase before pushing activity FK)
+        // Log creation activity locally first
         get().addActivity(
           newLead.id,
           {
@@ -193,31 +193,22 @@ export const useLeadStore = create<LeadState>()(
           },
         });
 
-        // Push parent lead to Supabase FIRST, then push its activities (prevents FK violation)
-        pushLeadToSupabaseDetailed(newLead)
+        // Push parent lead + activities directly to MongoDB Atlas
+        pushLeadToMongo(newLead)
           .then(async (res) => {
-            if (res.success) {
-              if (res.resolvedLeadCode) {
-                set((state) => ({
-                  leads: state.leads.map((l) =>
-                    l.id === newLead.id ? { ...l, leadCode: res.resolvedLeadCode! } : l
-                  ),
-                }));
-                const updated = get().leads.find((l) => l.id === newLead.id);
-                if (updated) saveLeadToDb(updated).catch(() => {});
-              }
+            if (res.ok) {
               const leadActs = get().activities.filter((a) => a.leadId === newLead.id);
               for (const act of leadActs) {
-                await pushActivityToSupabase(act).catch(() => {});
+                await pushActivityToMongo(act).catch(() => {});
               }
             } else if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-              toast.error('Supabase Cloud Save Issue', {
-                description: res.error || 'Lead saved locally, but could not sync to Supabase right now.',
+              toast.error('MongoDB Cloud Save Issue', {
+                description: res.error || 'Lead saved locally, but could not sync to MongoDB Atlas right now.',
               });
             }
           })
           .catch((err) => {
-            console.error(`[useLeadStore] Error pushing lead to Supabase:`, err);
+            console.error(`[useLeadStore] Error pushing lead to MongoDB:`, err);
           });
 
         return newLead;
@@ -236,7 +227,7 @@ export const useLeadStore = create<LeadState>()(
           }),
         }));
 
-        // Background dispatch to Database, Google Sheet Webhook & Supabase
+        // Background dispatch to Database, Google Sheet Webhook & MongoDB
         const targetLead = get().leads.find((l) => l.id === id);
         if (targetLead) {
           saveLeadToDb(targetLead).catch(() => {});
@@ -269,7 +260,7 @@ export const useLeadStore = create<LeadState>()(
             notes: updates.requirementsNotes || targetLead.requirementsNotes,
           }).catch(() => {});
 
-          pushLeadToSupabase(targetLead).catch(() => {});
+          pushLeadToMongo(targetLead).catch(() => {});
         }
       },
 
@@ -294,8 +285,7 @@ export const useLeadStore = create<LeadState>()(
           activities: state.activities.filter((a) => a.leadId !== id),
         }));
         deleteLeadFromDb(id).catch(() => {});
-        deleteLeadFromSupabase(id).catch(() => {});
-        recordDeletionTombstones('leads', [id]).catch(() => {});
+        deleteLeadFromMongo(id).catch(() => {});
       },
 
       deleteLeads: (ids: string[]) => {
@@ -316,13 +306,11 @@ export const useLeadStore = create<LeadState>()(
           activities: state.activities.filter((a) => !idSet.has(a.leadId)),
         }));
         deleteLeadsFromDb(ids).catch(() => {});
-        ids.forEach((id) => deleteLeadFromSupabase(id).catch(() => {}));
-        recordDeletionTombstones('leads', ids).catch(() => {});
+        deleteLeadsFromMongo(ids).catch(() => {});
       },
 
       clearAllLeads: () => {
         const currentLeads = get().leads;
-        const deletedIds = currentLeads.map((l) => l.id);
         auditLog({
           action: 'delete',
           category: 'system',
@@ -340,8 +328,7 @@ export const useLeadStore = create<LeadState>()(
         useFollowUpStore.getState().resetData();
         clearAllLeadsFromDb().catch(() => {});
         clearAllActivitiesFromDb().catch(() => {});
-        currentLeads.forEach((l) => deleteLeadFromSupabase(l.id).catch(() => {}));
-        recordDeletionTombstones('leads', deletedIds).catch(() => {});
+        clearLeadsInMongo().catch(() => {});
       },
 
       changeLeadStage: (id, newStage, actor, stageData) => {
@@ -428,7 +415,7 @@ export const useLeadStore = create<LeadState>()(
         const updatedLead = get().leads.find((l) => l.id === id);
         if (updatedLead) {
           saveLeadToDb(updatedLead).catch(() => {});
-          pushLeadToSupabase(updatedLead).catch(() => {});
+          pushLeadToMongo(updatedLead).catch(() => {});
         }
       },
 
@@ -451,14 +438,7 @@ export const useLeadStore = create<LeadState>()(
 
         saveActivityToDb(newActivity).catch(() => {});
         if (!options?.skipCloudSync) {
-          const parentLead = get().leads.find((l) => l.id === leadId);
-          pushActivityToSupabase(newActivity).then((ok) => {
-            if (!ok && parentLead) {
-              pushLeadToSupabase(parentLead).then((leadOk) => {
-                if (leadOk) pushActivityToSupabase(newActivity).catch(() => {});
-              }).catch(() => {});
-            }
-          }).catch(() => {});
+          pushActivityToMongo(newActivity).catch(() => {});
         }
       },
 

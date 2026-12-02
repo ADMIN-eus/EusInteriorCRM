@@ -244,7 +244,7 @@ export function QuickAddModal() {
         {!isGoogleSheetWebhookConfigured() && (
           <div className="mx-4 sm:mx-6 mt-3 p-2.5 rounded-input bg-gold/10 border border-gold/30 flex items-center justify-between gap-2 shrink-0">
             <p className="text-[11px] text-muted-text leading-snug">
-              <strong className="text-gold">Cloud DB Active:</strong> Saves to Supabase. Connect Google Sheet Webhook to auto-append rows to your Sheet.
+              <strong className="text-gold">MongoDB Atlas Active:</strong> Saves to MongoDB Atlas in real time. Connect Google Sheet Webhook to auto-append rows to your Sheet.
             </p>
             <button
               type="button"

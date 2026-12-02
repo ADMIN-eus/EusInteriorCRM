@@ -4,11 +4,10 @@ import { FollowUp, FollowUpStatus, StageId } from '@/types';
 import { SEED_FOLLOWUPS } from '@/data/seed';
 import { formatISO } from 'date-fns';
 import {
-  pushFollowUpToSupabase,
-  deleteFollowUpFromSupabase,
-  pushLeadToSupabase,
-  recordDeletionTombstones,
-} from '@/services/supabaseService';
+  pushFollowUpToMongo,
+  deleteFollowUpFromMongo,
+  pushLeadToMongo,
+} from '@/services/mongoService';
 import {
   saveFollowUpToDb,
   saveFollowUpsToDb,
@@ -70,17 +69,17 @@ export const useFollowUpStore = create<FollowUpState>()(
         set((state) => ({
           followUps: [newFu, ...state.followUps],
         }));
-        saveFollowUpToDb(newFu).catch(() => {});
+        saveFollowUpToDb(newFu).catch(() => { });
         const parentLead = useLeadStore.getState().getLeadById(data.leadId);
-        pushFollowUpToSupabase(newFu)
+        pushFollowUpToMongo(newFu)
           .then((ok) => {
             if (!ok && parentLead) {
-              pushLeadToSupabase(parentLead).then((leadOk) => {
-                if (leadOk) pushFollowUpToSupabase(newFu).catch(() => {});
-              }).catch(() => {});
+              pushLeadToMongo(parentLead).then((leadRes) => {
+                if (leadRes.ok) pushFollowUpToMongo(newFu).catch(() => { });
+              }).catch(() => { });
             }
           })
-          .catch(() => {});
+          .catch(() => { });
 
         // Background sync to Google Sheet / Excel
         const lead = useLeadStore.getState().getLeadById(data.leadId);
@@ -113,7 +112,7 @@ export const useFollowUpStore = create<FollowUpState>()(
             outcome: 'Scheduled',
             nextActionDate: data.dueDate,
             summary: data.note || 'Follow-up scheduled',
-          }).catch(() => {});
+          }).catch(() => { });
         }
 
         return newFu;
@@ -146,8 +145,8 @@ export const useFollowUpStore = create<FollowUpState>()(
         }));
         const updated = get().followUps.find((f) => f.id === id);
         if (updated) {
-          saveFollowUpToDb(updated).catch(() => {});
-          pushFollowUpToSupabase(updated).catch(() => {});
+          saveFollowUpToDb(updated).catch(() => { });
+          pushFollowUpToMongo(updated).catch(() => { });
           const lead = useLeadStore.getState().getLeadById(updated.leadId);
           if (lead) {
             auditLog({
@@ -180,7 +179,7 @@ export const useFollowUpStore = create<FollowUpState>()(
               outcome: data?.outcomeSummary || 'Completed',
               nextActionDate: '',
               summary: data?.outcomeSummary || updated.note || 'Interaction completed',
-            }).catch(() => {});
+            }).catch(() => { });
           }
         }
       },
@@ -201,8 +200,8 @@ export const useFollowUpStore = create<FollowUpState>()(
         }));
         const updated = get().followUps.find((f) => f.id === id);
         if (updated) {
-          saveFollowUpToDb(updated).catch(() => {});
-          pushFollowUpToSupabase(updated).catch(() => {});
+          saveFollowUpToDb(updated).catch(() => { });
+          pushFollowUpToMongo(updated).catch(() => { });
           const lead = useLeadStore.getState().getLeadById(updated.leadId);
           if (lead) {
             auditLog({
@@ -233,7 +232,7 @@ export const useFollowUpStore = create<FollowUpState>()(
               outcome: reason || 'Rescheduled',
               nextActionDate: newDate,
               summary: reason ? `Rescheduled to ${newDate}: ${reason}` : `Rescheduled to ${newDate}`,
-            }).catch(() => {});
+            }).catch(() => { });
           }
         }
       },
@@ -254,9 +253,8 @@ export const useFollowUpStore = create<FollowUpState>()(
         set((state) => ({
           followUps: state.followUps.filter((f) => f.id !== id),
         }));
-        deleteFollowUpFromDb(id).catch(() => {});
-        deleteFollowUpFromSupabase(id).catch(() => {});
-        recordDeletionTombstones('follow_ups', [id]).catch(() => {});
+        deleteFollowUpFromDb(id).catch(() => { });
+        deleteFollowUpFromMongo(id).catch(() => { });
       },
 
       getFollowUpsForLead: (leadId) => {
@@ -278,19 +276,19 @@ export const useFollowUpStore = create<FollowUpState>()(
       importFollowUps: (newFollowUps, options = { replace: false }) => {
         set((state) => {
           if (options.replace) {
-            saveFollowUpsToDb(newFollowUps).catch(() => {});
+            saveFollowUpsToDb(newFollowUps).catch(() => { });
             return { followUps: newFollowUps };
           }
           const existingIds = new Set(state.followUps.map((f) => f.id));
           const toAdd = newFollowUps.filter((f) => !existingIds.has(f.id));
           const combined = [...toAdd, ...state.followUps];
-          saveFollowUpsToDb(combined).catch(() => {});
+          saveFollowUpsToDb(combined).catch(() => { });
           return { followUps: combined };
         });
       },
 
       resetData: () => {
-        clearAllFollowUpsFromDb().catch(() => {});
+        clearAllFollowUpsFromDb().catch(() => { });
         set({ followUps: [] });
       },
     }),

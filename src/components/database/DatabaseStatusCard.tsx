@@ -242,7 +242,7 @@ export function DatabaseStatusCard() {
         </div>
         <div className="flex items-start gap-2">
           <FileSpreadsheet className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-          <span><strong>Cloud &amp; Sheet Ready:</strong> 1-Click sync between Database, Excel, Google Sheets, and Supabase.</span>
+          <span><strong>Cloud &amp; Sheet Ready:</strong> 1-Click sync between IndexedDB, MongoDB Atlas, Excel &amp; Google Sheets.</span>
         </div>
       </div>
     </div>
