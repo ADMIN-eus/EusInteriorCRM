@@ -14,6 +14,7 @@ const Quotations = lazy(() => import('@/pages/Quotations').then((m) => ({ defaul
 const Projects = lazy(() => import('@/pages/Projects').then((m) => ({ default: m.Projects })));
 const Team = lazy(() => import('@/pages/Team').then((m) => ({ default: m.Team })));
 const Reports = lazy(() => import('@/pages/Reports').then((m) => ({ default: m.Reports })));
+const LeadAnalytics = lazy(() => import('@/pages/LeadAnalytics').then((m) => ({ default: m.LeadAnalytics })));
 const Settings = lazy(() => import('@/pages/Settings').then((m) => ({ default: m.Settings })));
 const AuditLogs = lazy(() => import('@/pages/AuditLogs').then((m) => ({ default: m.AuditLogs })));
 const Login = lazy(() => import('@/pages/Login').then((m) => ({ default: m.Login })));
@@ -200,6 +201,14 @@ export function App() {
                 element={
                   <ProtectedRoute moduleName="reports">
                     <Reports />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="lead-analytics"
+                element={
+                  <ProtectedRoute moduleName="lead-analytics">
+                    <LeadAnalytics />
                   </ProtectedRoute>
                 }
               />

@@ -9,6 +9,7 @@ import {
   Briefcase,
   Users,
   BarChart3,
+  PieChart,
   Settings,
   ShieldAlert,
   Plus,
@@ -158,6 +159,17 @@ export function DesktopSidebar() {
                 label: 'Capital & Funnel',
                 icon: BarChart3,
                 badge: null,
+              },
+            ]
+          : []),
+        ...(isAdmin
+          ? [
+              {
+                to: '/lead-analytics',
+                label: 'Lead Performance',
+                icon: PieChart,
+                badge: 'Admin',
+                badgeVariant: 'gold',
               },
             ]
           : []),

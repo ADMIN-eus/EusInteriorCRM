@@ -1449,6 +1449,77 @@ describe('19. Smart Lead Search & Date-Wise Notification Engine', () => {
   });
 });
 
+describe('20. Admin-Only Lead Performance Analytics Dashboard Engine & Route Guard', () => {
+  test('computeLeadPerformanceAnalytics calculates connected, not connected, site visited, won, and lost counts and percentages across Meta Ads & Google Ads', async () => {
+    const { computeLeadPerformanceAnalytics } = await import('@/lib/leadPerformanceAnalytics');
+    const baseLead = {
+      email: 'client@example.com',
+      city: 'Pune',
+      locality: 'Baner',
+      propertyType: '3 BHK' as const,
+      carpetArea: 1400,
+      projectType: 'Full Home' as const,
+      budget: 2000000,
+      expectedPossessionDate: '2026-12-20',
+      stylePreference: [],
+      temperature: 'hot' as const,
+      phase: 'enquiry' as const,
+      assignedTo: 'user-3',
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-01T10:00:00Z',
+      lastActivityAt: '2026-12-01T10:00:00Z',
+      expectedValue: 2000000,
+      winProbability: 60,
+      tags: [],
+    };
+
+    const sampleLeads = [
+      // 1. Meta Ads - Site Visited (site_visit_done)
+      { ...baseLead, id: 'la-1', leadCode: 'EUS-1', name: 'Meta Visited', phone: '+91 9800000001', source: 'Meta Ads' as const, stage: 'site_visit_done' as const, phase: 'design' as const },
+      // 2. Meta Ads - Not Connected (contact_attempted)
+      { ...baseLead, id: 'la-2', leadCode: 'EUS-2', name: 'Meta Attempted', phone: '+91 9800000002', source: 'Meta Ads' as const, stage: 'contact_attempted' as const },
+      // 3. Google Ads - Connected (connected) & Visit Scheduled
+      { ...baseLead, id: 'la-3', leadCode: 'EUS-3', name: 'Google Visit Sched', phone: '+91 9800000003', source: 'Google Ads' as const, stage: 'site_visit_scheduled' as const, siteVisitDate: '2026-12-05', siteVisitStatus: 'scheduled' as const, phase: 'design' as const },
+      // 4. Google Ads - Lost
+      { ...baseLead, id: 'la-4', leadCode: 'EUS-4', name: 'Google Lost', phone: '+91 9800000004', source: 'Google Ads' as const, stage: 'lost' as const, lostReason: 'Budget Mismatch' },
+      // 5. Channel Partner - Won (booking_token -> implies connected, visited, quoted, won)
+      { ...baseLead, id: 'la-5', leadCode: 'EUS-5', name: 'CP Won', phone: '+91 9800000005', source: 'Channel Partner' as const, stage: 'booking_token' as const, phase: 'sales' as const },
+    ];
+
+    const summary = computeLeadPerformanceAnalytics({ leads: sampleLeads });
+    expect(summary.totalLeads).toBe(5);
+    expect(summary.siteVisitedCount).toBe(2); // la-1 + la-5 (booking_token is post-visit stage)
+    expect(summary.siteVisitPercent).toBe(40);
+    expect(summary.siteVisitScheduledCount).toBe(1); // la-3
+    expect(summary.notConnectedCount).toBe(1); // la-2
+    expect(summary.notConnectedPercent).toBe(20);
+    expect(summary.connectedCount).toBe(3); // la-1, la-3, la-5
+    expect(summary.connectedPercent).toBe(60);
+    expect(summary.wonCount).toBe(1); // la-5
+    expect(summary.lostCount).toBe(1); // la-4
+    expect(summary.lostReasons[0]).toEqual({ reason: 'Budget Mismatch', count: 1, percent: 100, value: 2000000 });
+
+    const metaRow = summary.bySource.find((s) => s.source === 'Meta Ads');
+    expect(metaRow?.totalLeads).toBe(2);
+    expect(metaRow?.siteVisited).toBe(1);
+    expect(metaRow?.siteVisitPercent).toBe(50);
+    expect(metaRow?.notConnected).toBe(1);
+
+    const googleRow = summary.bySource.find((s) => s.source === 'Google Ads');
+    expect(googleRow?.totalLeads).toBe(2);
+    expect(googleRow?.siteVisitScheduled).toBe(1);
+    expect(googleRow?.lost).toBe(1);
+    expect(googleRow?.lostPercent).toBe(50);
+  });
+
+  test('ProtectedRoute restricts lead-analytics strictly to admin and owner roles', async () => {
+    const fs = await import('fs');
+    const guardSource = fs.readFileSync('src/components/auth/ProtectedRoute.tsx', 'utf8');
+    expect(guardSource).toContain("moduleName === 'lead-analytics'");
+    expect(guardSource).toContain('!isAdmin');
+  });
+});
+
 
 
 

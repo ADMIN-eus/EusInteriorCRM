@@ -8,6 +8,8 @@ import { useUiStore } from '@/store/useUiStore';
 import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency, daysSince } from '@/lib/utils';
 import { STAGES, PIPELINE_PHASES } from '@/lib/pipeline';
+import { computeLeadPerformanceAnalytics } from '@/lib/leadPerformanceAnalytics';
+import { getLeadSlaInfo } from '@/lib/leadSla';
 import { MonogramAvatar } from '@/components/leads/MonogramAvatar';
 import { TemperatureBadge, StageBadge } from '@/components/leads/StageBadges';
 import {
@@ -47,45 +49,65 @@ import {
   AreaChart,
   Area,
 } from 'recharts';
-import { format, isToday, parseISO } from 'date-fns';
+import { format, isToday, parseISO, subMonths, startOfMonth, subDays, isAfter } from 'date-fns';
 
 export function Dashboard() {
   const { currentUser, users } = useAuthStore();
   const leads = useLeadStore((s) => s.leads);
+  const activities = useLeadStore((s) => s.activities);
   const followUps = useFollowUpStore((s) => s.followUps);
   const quotations = useQuotationStore((s) => s.quotations);
-  const { isOwner, isManager, isSalesExecutive, canViewAllLeads } = usePermission();
+  const { isAdmin, isOwner, isManager, isSalesExecutive, canViewAllLeads } = usePermission();
   const { currency, setExecutiveBriefingOpen, setQuickAddModalOpen } = useUiStore();
   const navigate = useNavigate();
 
-  const [timeHorizon, setTimeHorizon] = useState<'month' | 'quarter' | 'year'>('month');
+  const [timeHorizon, setTimeHorizon] = useState<'all' | 'month' | 'quarter'>('all');
 
-  // Filter leads based on visibility permissions - memoized
+  // Filter leads based on visibility permissions + active horizon
   const relevantLeads = useMemo(() => {
-    return canViewAllLeads
+    const visible = canViewAllLeads
       ? leads
       : leads.filter((l) => l.assignedTo === currentUser.id);
-  }, [canViewAllLeads, leads, currentUser.id]);
+
+    if (timeHorizon === 'all') return visible;
+    const cutoff = timeHorizon === 'month' ? startOfMonth(new Date()) : subDays(new Date(), 90);
+    return visible.filter((l) => {
+      if (!l.createdAt) return true;
+      const d = new Date(l.createdAt);
+      return isNaN(d.getTime()) || isAfter(d, cutoff);
+    });
+  }, [canViewAllLeads, leads, currentUser.id, timeHorizon]);
+
+  const perfStats = useMemo(() => {
+    return computeLeadPerformanceAnalytics({
+      leads: relevantLeads,
+      activities,
+      followUps,
+      quotations,
+      users,
+    });
+  }, [relevantLeads, activities, followUps, quotations, users]);
 
   // Today's focus metrics - memoized
   const todayFollowUps = useMemo(() => {
     return followUps.filter(
       (f) =>
         (canViewAllLeads || f.assignedTo === currentUser.id) &&
-        f.status === 'pending' &&
-        isToday(parseISO(`${f.dueDate}T00:00:00`))
+        f.status !== 'done' &&
+        Boolean(f.dueDate) &&
+        isToday(parseISO(`${f.dueDate.slice(0, 10)}T00:00:00`))
     );
   }, [followUps, canViewAllLeads, currentUser.id]);
 
   const hotUntouchedLeads = useMemo(() => {
     return relevantLeads.filter(
-      (l) => l.temperature === 'hot' && l.stage === 'new_lead' && daysSince(l.createdAt) <= 1
+      (l) => l.temperature === 'hot' && (l.stage === 'new_lead' || l.stage === 'not_contacted')
     );
   }, [relevantLeads]);
 
   const upcomingSiteVisits = useMemo(() => {
     return relevantLeads.filter(
-      (l) => l.stage === 'site_visit_scheduled' && l.siteVisitDate
+      (l) => l.stage === 'site_visit_scheduled' || (Boolean(l.siteVisitDate) && l.siteVisitStatus === 'scheduled')
     );
   }, [relevantLeads]);
 
@@ -98,36 +120,25 @@ export function Dashboard() {
     return activeLeads.reduce((sum, l) => sum + (l.budget || 0), 0);
   }, [activeLeads]);
 
-  const totalRevenueMonth = useMemo(() => {
-    return relevantLeads
-      .filter((l) => l.stage === 'booking_token' || l.phase === 'delivery')
-      .reduce((sum, l) => sum + (l.budget || 0), 0);
-  }, [relevantLeads]);
+  const totalRevenueMonth = perfStats.wonValue;
+  const siteVisitsCount = perfStats.siteVisitTotalFunnelCount;
+  const quotationsOutCount = perfStats.quotedCount;
+  const bookingsCount = perfStats.wonCount;
+  const conversionRate = Math.round(perfStats.wonPercent);
 
-  const newLeadsMonth = useMemo(() => relevantLeads.filter((l) => l.stage === 'new_lead').length, [relevantLeads]);
-  const siteVisitsCount = useMemo(() => {
-    return relevantLeads.filter(
-      (l) => l.stage === 'site_visit_scheduled' || l.stage === 'site_visit_done'
-    ).length;
+  const slaComplianceRate = useMemo(() => {
+    if (relevantLeads.length === 0) return 100;
+    const breached = relevantLeads.filter((l) => getLeadSlaInfo(l).isBreached).length;
+    return Math.round(((relevantLeads.length - breached) / relevantLeads.length) * 1000) / 10;
   }, [relevantLeads]);
-  const quotationsOutCount = useMemo(() => relevantLeads.filter((l) => l.stage === 'quotation_sent').length, [relevantLeads]);
-  const bookingsCount = useMemo(() => relevantLeads.filter((l) => l.stage === 'booking_token').length, [relevantLeads]);
-
-  const totalWon = useMemo(() => relevantLeads.filter((l) => l.stage === 'booking_token' || l.phase === 'delivery').length, [relevantLeads]);
-  const totalClosed = useMemo(() => {
-    return relevantLeads.filter(
-      (l) => l.stage === 'booking_token' || l.phase === 'delivery' || l.stage === 'lost'
-    ).length;
-  }, [relevantLeads]);
-  const conversionRate = totalClosed > 0 ? Math.round((totalWon / totalClosed) * 100) : 38;
 
   // Probability weighted pipeline value
   const weightedPipeline = useMemo(() => {
-    return relevantLeads.reduce(
-      (sum, l) => sum + (l.expectedValue * (l.winProbability / 100)),
+    return activeLeads.reduce(
+      (sum, l) => sum + ((l.expectedValue || l.budget || 0) * ((l.winProbability || 0) / 100)),
       0
     );
-  }, [relevantLeads]);
+  }, [activeLeads]);
 
   const avgDealSize = activeLeads.length > 0 ? grossPipelineValuation / activeLeads.length : 0;
 
@@ -145,26 +156,41 @@ export function Dashboard() {
     });
   }, [relevantLeads, currency]);
 
-  // Source Distribution Data - memoized
+  // Source Distribution Data - memoized from unified analytics
   const sourceChartData = useMemo(() => {
-    const sourceMap: Record<string, number> = {};
-    relevantLeads.forEach((l) => {
-      sourceMap[l.source] = (sourceMap[l.source] || 0) + 1;
-    });
-    return Object.entries(sourceMap).map(([name, value]) => ({ name, value }));
-  }, [relevantLeads]);
+    return perfStats.bySource.map((s) => ({
+      name: s.source,
+      value: s.totalLeads,
+      visitPct: s.siteVisitPercent,
+    }));
+  }, [perfStats.bySource]);
   const SOURCE_COLORS = ['#D4AF37', '#60A5FA', '#34D399', '#F59E0B', '#F43F5E', '#A78BFA', '#9A742B', '#38BDF8'];
 
-  // Monthly trend data - memoized
+  // Live 5-month bookings & pipeline trend calculated directly from CRM leads
   const monthlyTrendData = useMemo(() => {
-    return [
-      { month: 'Jun', bookings: 7800000, target: 8000000 },
-      { month: 'Jul', bookings: 9200000, target: 8500000 },
-      { month: 'Aug', bookings: 8400000, target: 9000000 },
-      { month: 'Sep', bookings: 11200000, target: 10000000 },
-      { month: 'Oct', bookings: totalRevenueMonth, target: isOwner ? 15000000 : currentUser.target },
-    ];
-  }, [totalRevenueMonth, isOwner, currentUser.target]);
+    const now = new Date();
+    const monthlyTarget = isOwner ? 15000000 : currentUser.target || 5000000;
+    const points = [];
+    for (let i = 4; i >= 0; i--) {
+      const dt = subMonths(now, i);
+      const monthKey = format(dt, 'yyyy-MM');
+      const monthLabel = format(dt, 'MMM');
+      const monthWon = relevantLeads
+        .filter((l) => {
+          const ym = (l.updatedAt || l.createdAt || '').slice(0, 7);
+          const isWon = l.stage === 'booking_token' || l.phase === 'delivery';
+          return ym === monthKey && isWon;
+        })
+        .reduce((sum, l) => sum + (l.budget || 0), 0);
+
+      points.push({
+        month: monthLabel,
+        bookings: monthWon,
+        target: monthlyTarget,
+      });
+    }
+    return points;
+  }, [relevantLeads, isOwner, currentUser.target]);
 
   // Top Whale Accounts (Premier Showcase) - memoized
   const whaleDeals = useMemo(() => {
@@ -190,7 +216,7 @@ export function Dashboard() {
               </span>
               <span className="text-border">|</span>
               <span className="text-[10px] font-mono text-status-sage font-medium">
-                SLA Compliance: 99.2%
+                SLA Compliance: {slaComplianceRate}%
               </span>
             </div>
 
@@ -214,16 +240,16 @@ export function Dashboard() {
           {/* Quick Action Ribbon */}
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center p-1 rounded-input bg-surface-subtle border border-border text-xs font-mono">
-              {(['month', 'quarter', 'year'] as const).map((t) => (
+              {(['all', 'month', 'quarter'] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTimeHorizon(t)}
-                  className={`px-3 py-1 rounded-[8px] transition-all capitalize ${timeHorizon === t
+                  className={`px-3 py-1 rounded-[8px] transition-all ${timeHorizon === t
                       ? 'bg-ink text-gold border border-gold/40 font-semibold shadow-sm'
                       : 'text-muted-text hover:text-ink'
                     }`}
                 >
-                  {t === 'month' ? 'This Month' : t === 'quarter' ? 'Q4 Runway' : 'Annual'}
+                  {t === 'all' ? 'All Active' : t === 'month' ? 'This Month' : 'Last 90d'}
                 </button>
               ))}
             </div>
@@ -268,10 +294,13 @@ export function Dashboard() {
             </div>
             <div>
               <span className="text-[10px] text-muted-text uppercase font-mono block">
-                Closing Velocity
+                Lead Connect Rate
               </span>
               <span className="text-xs font-serif font-bold text-ink">
-                18.4 Days <span className="text-status-sage text-[10px] font-mono">(-4d)</span>
+                {perfStats.connectedPercent}%{' '}
+                <span className="text-status-sage text-[10px] font-mono">
+                  ({perfStats.connectedCount}/{perfStats.totalLeads})
+                </span>
               </span>
             </div>
           </div>
@@ -321,7 +350,7 @@ export function Dashboard() {
               {formatCurrency(grossPipelineValuation, true, currency)}
             </span>
             <span className="text-[10px] text-status-sage font-mono flex items-center gap-1 mt-0.5">
-              <ArrowUpRight className="w-3 h-3" /> +24.8% YoY
+              <ArrowUpRight className="w-3 h-3" /> {perfStats.connectedCount} connected
             </span>
           </div>
           <span className="text-[10px] text-muted-text font-mono truncate">
@@ -346,7 +375,7 @@ export function Dashboard() {
             </span>
           </div>
           <span className="text-[10px] text-status-sage font-mono truncate">
-            High confidence index
+            {perfStats.notConnectedCount} awaiting connect
           </span>
         </div>
 
@@ -360,14 +389,14 @@ export function Dashboard() {
           </div>
           <div className="my-2">
             <span className="font-serif text-xl sm:text-2xl font-bold text-ink tabular-nums block">
-              {siteVisitsCount}
+              {perfStats.siteVisitedCount}
             </span>
-            <span className="text-[10px] text-status-sage font-mono flex items-center gap-1 mt-0.5">
-              <ArrowUpRight className="w-3 h-3" /> +12% this mo
+            <span className="text-[10px] text-sky-400 font-mono flex items-center gap-1 mt-0.5">
+              {perfStats.siteVisitPercent}% visit rate
             </span>
           </div>
           <span className="text-[10px] text-muted-text font-mono truncate">
-            Laser scanning active
+            {perfStats.siteVisitScheduledCount} visits scheduled
           </span>
         </div>
 
@@ -384,11 +413,11 @@ export function Dashboard() {
               {quotationsOutCount}
             </span>
             <span className="text-[10px] text-status-ochre font-mono block mt-0.5">
-              Under negotiation
+              {perfStats.quotedPercent}% of leads
             </span>
           </div>
           <span className="text-[10px] text-muted-text font-mono truncate">
-            Avg margin: 34.2%
+            {quotations.length} BOQs generated
           </span>
         </div>
 
@@ -405,11 +434,11 @@ export function Dashboard() {
               {bookingsCount}
             </span>
             <span className="text-[10px] text-status-sage font-mono flex items-center gap-1 mt-0.5">
-              <ArrowUpRight className="w-3 h-3" /> 100% token verified
+              {formatCurrency(totalRevenueMonth, true, currency)} won
             </span>
           </div>
           <span className="text-[10px] text-muted-text font-mono truncate">
-            Ready for GFC contract
+            {perfStats.lostCount} lost ({perfStats.lostPercent}%)
           </span>
         </div>
 
@@ -423,14 +452,14 @@ export function Dashboard() {
           </div>
           <div className="my-2">
             <span className="font-serif text-xl sm:text-2xl font-bold text-ink tabular-nums block">
-              {conversionRate}%
+              {perfStats.wonPercent}%
             </span>
             <span className="text-[10px] text-status-sage font-mono block mt-0.5">
               Benchmark: 25%
             </span>
           </div>
           <span className="text-[10px] text-muted-text font-mono truncate">
-            Industry leading
+            {todayFollowUps.length} follow-ups due today
           </span>
         </div>
       </div>
@@ -646,13 +675,24 @@ export function Dashboard() {
 
         {/* Lead Source Channels */}
         <div className="card-luxe p-5 flex flex-col justify-between">
-          <div>
-            <h3 className="font-serif font-bold text-base text-ink mb-1">
-              Acquisition Channels
-            </h3>
-            <p className="text-xs text-muted-text">
-              High-net-worth referral & architect sources
-            </p>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="font-serif font-bold text-base text-ink mb-1">
+                Acquisition Channels
+              </h3>
+              <p className="text-xs text-muted-text">
+                Live breakdown across Meta Ads, Google Ads &amp; referrals
+              </p>
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => navigate('/lead-analytics')}
+                className="text-[10px] font-mono text-gold hover:underline shrink-0 font-bold"
+              >
+                Full Report &rarr;
+              </button>
+            )}
           </div>
 
           <div className="h-48 my-2">

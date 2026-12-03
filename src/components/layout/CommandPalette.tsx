@@ -18,6 +18,7 @@ import {
   Briefcase,
   Users,
   BarChart3,
+  PieChart,
   Settings,
   ArrowRight,
   Flame,
@@ -71,6 +72,7 @@ export function CommandPalette() {
     { label: 'Quotations Builder', icon: FileText, path: '/quotations' },
     ...(canAccessProjects ? [{ label: 'Project Pipeline', icon: Briefcase, path: '/projects' }] : []),
     ...(canViewReports ? [{ label: 'Studio Reports', icon: BarChart3, path: '/reports' }] : []),
+    ...(isAdmin ? [{ label: 'Lead Performance (Admin)', icon: PieChart, path: '/lead-analytics' }] : []),
     ...(isAdmin ? [{ label: 'Team & User Access', icon: Users, path: '/team' }] : []),
     ...(isAdmin ? [{ label: 'Studio Settings', icon: Settings, path: '/settings' }] : []),
   ];

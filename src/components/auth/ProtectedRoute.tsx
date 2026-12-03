@@ -14,6 +14,7 @@ interface ProtectedRouteProps {
     | 'projects'
     | 'team'
     | 'reports'
+    | 'lead-analytics'
     | 'settings'
     | 'audit-logs';
 }
@@ -35,8 +36,8 @@ export function ProtectedRoute({ children, moduleName }: ProtectedRouteProps) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // Admin Panels: Team Management, Settings, and System Audit Logs (Strictly Admin / Owner Only)
-  if ((moduleName === 'team' || moduleName === 'settings' || moduleName === 'audit-logs') && !isAdmin) {
+  // Admin Panels: Team Management, Settings, System Audit Logs & Lead Analytics (Strictly Admin / Owner Only)
+  if ((moduleName === 'team' || moduleName === 'settings' || moduleName === 'audit-logs' || moduleName === 'lead-analytics') && !isAdmin) {
     return <Navigate to="/leads" replace />;
   }
 
