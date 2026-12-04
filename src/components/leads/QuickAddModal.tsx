@@ -8,7 +8,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { X, Sparkles, AlertCircle, Check, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn, extractIndianPhoneDigits, formatIndianPhoneInput, isValidIndianPhone } from '@/lib/utils';
+import { cn, extractIndianPhoneDigits, formatIndianPhoneInput, isValidIndianPhone, getDefaultSqFtForPropertyType } from '@/lib/utils';
 import { addDays, formatISO } from 'date-fns';
 
 const SOURCES: LeadSource[] = [
@@ -75,10 +75,11 @@ export function QuickAddModal() {
   const [source, setSource] = useState<LeadSource>('Meta Ads');
   const [isCustomSource, setIsCustomSource] = useState(false);
   const [customSourceInput, setCustomSourceInput] = useState('');
-  const [propertyType, setPropertyType] = useState<PropertyType>('3 BHK');
+  const [propertyType, setPropertyType] = useState<PropertyType>('2 BHK');
   const [isCustomPropertyType, setIsCustomPropertyType] = useState(false);
   const [customPropertyTypeInput, setCustomPropertyTypeInput] = useState('');
-  const [carpetArea, setCarpetArea] = useState('2200');
+  const [carpetArea, setCarpetArea] = useState('750');
+  const [hasManualArea, setHasManualArea] = useState(false);
   const [projectType, setProjectType] = useState<ProjectType>('Full Home');
   const [budget, setBudget] = useState(4500000);
   const [manualBudgetInput, setManualBudgetInput] = useState('4500000');
@@ -114,6 +115,20 @@ export function QuickAddModal() {
 
   const duplicate = phone.trim() ? checkDuplicatePhone(phone) : undefined;
 
+  const handleSelectPropertyType = (pt: PropertyType) => {
+    setIsCustomPropertyType(false);
+    setPropertyType(pt);
+    if (!hasManualArea) {
+      setCarpetArea(String(getDefaultSqFtForPropertyType(pt)));
+    }
+  };
+
+  const handleCarpetAreaChange = (valStr: string) => {
+    const cleaned = valStr.replace(/[^0-9]/g, '');
+    setCarpetArea(cleaned);
+    setHasManualArea(cleaned.length > 0);
+  };
+
   const handleReset = () => {
     setName('');
     setPhone('');
@@ -121,8 +136,11 @@ export function QuickAddModal() {
     setLocality('');
     setIsCustomSource(false);
     setCustomSourceInput('');
+    setPropertyType('2 BHK');
     setIsCustomPropertyType(false);
     setCustomPropertyTypeInput('');
+    setCarpetArea('750');
+    setHasManualArea(false);
     setNotes('');
     setBudget(4500000);
     setManualBudgetInput('4500000');
@@ -163,7 +181,7 @@ export function QuickAddModal() {
       locality: locality.trim() || 'Baner / Pune',
       source: finalSource,
       propertyType: finalPropType,
-      carpetArea: Number(carpetArea) || 2000,
+      carpetArea: Number(carpetArea) || getDefaultSqFtForPropertyType(finalPropType),
       projectType,
       budget,
       expectedPossessionDate: formatISO(addDays(new Date(), 45)),
@@ -387,7 +405,7 @@ export function QuickAddModal() {
                       Property Configuration (1BHK, 2BHK, 3BHK, 4BHK, Banglow...)
                     </label>
                     <span className="text-xs font-mono font-bold text-ink">
-                      {propertyType}
+                      {propertyType} • {carpetArea || getDefaultSqFtForPropertyType(propertyType)} sq ft
                     </span>
                   </div>
 
@@ -396,10 +414,7 @@ export function QuickAddModal() {
                       <button
                         type="button"
                         key={pt}
-                        onClick={() => {
-                          setIsCustomPropertyType(false);
-                          setPropertyType(pt);
-                        }}
+                        onClick={() => handleSelectPropertyType(pt)}
                         className={cn(
                           'px-2.5 py-1 rounded-chip text-xs font-medium border transition-colors',
                           !isCustomPropertyType && propertyType === pt
@@ -442,6 +457,53 @@ export function QuickAddModal() {
                       />
                     </div>
                   )}
+
+                  {/* Carpet Area / Sq Ft Input inside Quick Mode */}
+                  <div className="pt-2 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                        Carpet Area (Sq Ft) *
+                      </label>
+                      <span className="text-[10px] font-mono text-muted-text">
+                        Default: 2BHK = 750 • 3BHK = 900 sq ft
+                      </span>
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="relative w-full sm:w-48 shrink-0">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={carpetArea}
+                          onChange={(e) => handleCarpetAreaChange(e.target.value)}
+                          placeholder="e.g. 750"
+                          className="w-full h-9 pl-3 pr-14 rounded-input border border-border bg-surface text-xs font-mono font-bold text-ink focus:border-gold focus:outline-none"
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10.5px] font-mono text-muted-text">
+                          sq ft
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[550, 750, 900, 1100, 1500, 2200].map((sqft) => (
+                          <button
+                            key={sqft}
+                            type="button"
+                            onClick={() => {
+                              setCarpetArea(String(sqft));
+                              setHasManualArea(true);
+                            }}
+                            className={cn(
+                              'px-2 py-1 rounded-chip text-[11px] font-mono border transition-colors',
+                              Number(carpetArea) === sqft
+                                ? 'bg-gold/15 border-gold/50 text-gold font-bold'
+                                : 'border-border text-muted-text hover:text-ink'
+                            )}
+                          >
+                            {sqft} sq ft
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Mandate Price / Budget with Manual Amount Input */}
@@ -638,10 +700,7 @@ export function QuickAddModal() {
                           <button
                             type="button"
                             key={pt}
-                            onClick={() => {
-                              setIsCustomPropertyType(false);
-                              setPropertyType(pt);
-                            }}
+                            onClick={() => handleSelectPropertyType(pt)}
                             className={cn(
                               'px-3 py-1.5 rounded-chip text-xs font-medium border transition-colors',
                               !isCustomPropertyType && propertyType === pt
@@ -690,7 +749,7 @@ export function QuickAddModal() {
                         label="Carpet Area (Sq Ft)"
                         type="number"
                         value={carpetArea}
-                        onChange={(e) => setCarpetArea(e.target.value)}
+                        onChange={(e) => handleCarpetAreaChange(e.target.value)}
                       />
                       <div className="flex flex-col gap-1.5">
                         <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">

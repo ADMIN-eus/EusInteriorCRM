@@ -120,7 +120,7 @@ export function CsvImportModal({ isOpen, onClose }: CsvImportModalProps) {
         address: `${row.location || 'Pune'}, Maharashtra`,
         source: (row.leadType as any) || 'Meta Ads',
         propertyType: propType,
-        carpetArea: propType === '1 BHK' ? 680 : propType === '3 BHK' ? 1480 : propType === 'Office' ? 7000 : 980,
+        carpetArea: propType === '1 BHK' ? 550 : propType === '3 BHK' ? 900 : propType === '4 BHK' ? 1400 : propType === 'Office' ? 1200 : propType === 'Villa' ? 2500 : 750,
         projectType: propType === 'Office' ? 'Commercial / Office' : 'Full Home',
         budget: row.budget,
         expectedPossessionDate: row.possession || '2026-12-15',

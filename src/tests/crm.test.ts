@@ -1518,6 +1518,17 @@ describe('20. Admin-Only Lead Performance Analytics Dashboard Engine & Route Gua
     expect(guardSource).toContain("moduleName === 'lead-analytics'");
     expect(guardSource).toContain('!isAdmin');
   });
+
+  test('getDefaultSqFtForPropertyType returns 750 for 2 BHK, 900 for 3 BHK, and extracts explicit sq ft', async () => {
+    const { getDefaultSqFtForPropertyType } = await import('@/lib/utils');
+    expect(getDefaultSqFtForPropertyType('2 BHK')).toBe(750);
+    expect(getDefaultSqFtForPropertyType('Renovation 2 BHK')).toBe(750);
+    expect(getDefaultSqFtForPropertyType('3 BHK')).toBe(900);
+    expect(getDefaultSqFtForPropertyType('1 BHK')).toBe(550);
+    expect(getDefaultSqFtForPropertyType('4 BHK')).toBe(1400);
+    expect(getDefaultSqFtForPropertyType('bunglow 700 sqt')).toBe(700);
+    expect(getDefaultSqFtForPropertyType('721 SQ DEC 2028')).toBe(721);
+  });
 });
 
 

@@ -113,6 +113,11 @@ export function LeadDetail() {
   const [isEditingPhone, setIsEditingPhone] = useState(false);
   const [phoneDigitsDraft, setPhoneDigitsDraft] = useState('');
 
+  // Inline property configuration & carpet area (sq ft) editor
+  const [isEditingConfig, setIsEditingConfig] = useState(false);
+  const [configDraft, setConfigDraft] = useState('');
+  const [sqftDraft, setSqftDraft] = useState('');
+
   // Quick Schedule Follow-up modal
   const [showFollowUpModal, setShowFollowUpModal] = useState(false);
   const [fuNote, setFuNote] = useState('');
@@ -370,6 +375,72 @@ export function LeadDetail() {
                 {lead.propertyType} • {lead.carpetArea} sq ft • {lead.locality}, {lead.city}
               </p>
 
+              {/* Inline Property Config & Sq Ft Editor */}
+              {isEditingConfig ? (
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <select
+                    value={['1 BHK', '2 BHK', '3 BHK', '4 BHK', 'Banglow', 'Penthouse', 'Villa', 'Office', 'Retail'].includes(configDraft) ? configDraft : '__custom__'}
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') return;
+                      setConfigDraft(e.target.value);
+                    }}
+                    className="h-8 px-2 rounded-input border border-border bg-surface text-xs text-ink"
+                  >
+                    {['1 BHK', '2 BHK', '3 BHK', '4 BHK', 'Banglow', 'Penthouse', 'Villa', 'Office', 'Retail'].map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                    <option value="__custom__">Custom ({configDraft})</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={configDraft}
+                    onChange={(e) => setConfigDraft(e.target.value)}
+                    placeholder="e.g. 2 BHK"
+                    className="w-28 h-8 px-2 rounded-input border border-border bg-surface text-xs font-mono text-ink"
+                  />
+                  <div className="relative">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={sqftDraft}
+                      onChange={(e) => setSqftDraft(e.target.value.replace(/[^0-9]/g, ''))}
+                      placeholder="750"
+                      className="w-24 h-8 pl-2 pr-10 rounded-input border border-bronze bg-surface text-xs font-mono font-bold text-ink focus:outline-none"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-muted-text">
+                      sq ft
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    className="h-8 px-2.5 text-[11px]"
+                    onClick={() => {
+                      const nextArea = parseInt(sqftDraft, 10);
+                      if (!configDraft.trim() || isNaN(nextArea) || nextArea <= 0) {
+                        toast.error('Please enter valid Configuration and Sq Ft area.');
+                        return;
+                      }
+                      updateLead(lead.id, { propertyType: configDraft.trim(), carpetArea: nextArea }, currentUser.name);
+                      setIsEditingConfig(false);
+                      toast.success(`Updated to ${configDraft.trim()} • ${nextArea} sq ft`);
+                    }}
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 px-2.5 text-[11px]"
+                    onClick={() => setIsEditingConfig(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : null}
+
               {/* Phone Display & Inline Strictly-10-Digit Editor */}
               <div className="flex flex-wrap items-center gap-2 mt-2">
                 {!isEditingPhone ? (
@@ -390,6 +461,21 @@ export function LeadDetail() {
                       <Edit2 className="w-3 h-3" />
                       <span>Edit Number</span>
                     </button>
+                    {!isEditingConfig && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfigDraft(lead.propertyType);
+                          setSqftDraft(String(lead.carpetArea || 750));
+                          setIsEditingConfig(true);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-text hover:text-gold transition-colors px-2 py-1 rounded hover:bg-surface-subtle"
+                        title="Edit Property Configuration & Sq Ft"
+                      >
+                        <Building className="w-3 h-3" />
+                        <span>Edit Config / Sq Ft</span>
+                      </button>
+                    )}
                   </>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">

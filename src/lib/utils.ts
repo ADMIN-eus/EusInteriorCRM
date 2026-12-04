@@ -218,4 +218,26 @@ export function isValidIndianPhone(phone: string): boolean {
   return digits.length === 10;
 }
 
+/**
+ * Standard EUS Interior carpet area defaults (Sq Ft) by property configuration.
+ */
+export function getDefaultSqFtForPropertyType(propertyType: string): number {
+  const lower = (propertyType || '').toLowerCase().trim();
+  const explicitMatch = lower.match(/(\d{3,5})\s*(sq|sq\.?\s*ft|sqft|sqt)/i);
+  if (explicitMatch) {
+    const parsed = parseInt(explicitMatch[1], 10);
+    if (!isNaN(parsed) && parsed > 0) return parsed;
+  }
+  if (lower.includes('1 bhk') || lower.includes('1bhk') || lower.includes('1 rk')) return 550;
+  if (lower.includes('2 bhk') || lower.includes('2bhk') || lower.includes('2bk')) return 750;
+  if (lower.includes('3 bhk') || lower.includes('3bhk') || lower.includes('3bk')) return 900;
+  if (lower.includes('4 bhk') || lower.includes('4bhk')) return 1400;
+  if (lower.includes('penthouse')) return 2800;
+  if (lower.includes('villa')) return 2500;
+  if (lower.includes('banglow') || lower.includes('bunglow') || lower.includes('bungalow')) return 2200;
+  if (lower.includes('office')) return 1200;
+  if (lower.includes('retail')) return 800;
+  return 750;
+}
+
 
