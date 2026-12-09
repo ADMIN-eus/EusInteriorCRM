@@ -13,6 +13,8 @@ export interface UserPermissions {
   canExportData: boolean;
   canImportData?: boolean;
   canViewFinancials: boolean;
+  canViewOtherNumbers?: boolean;
+  assignedLeadTypes?: string[];
   canAccessDashboard?: boolean;
   canAccessProjects?: boolean;
   canAccessCalendar?: boolean;

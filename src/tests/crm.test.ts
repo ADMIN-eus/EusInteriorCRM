@@ -1531,6 +1531,206 @@ describe('20. Admin-Only Lead Performance Analytics Dashboard Engine & Route Gua
   });
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// SUITE 21: PHONE PRIVACY MASKING, WORKSPACE TABS, CORE PIPELINE & BULK ASSIGN
+// ═══════════════════════════════════════════════════════════════════════════
+describe('Phone Privacy, Workspace Views & Core Pipeline', () => {
+  test('canSeeFullPhone & getVisiblePhone mask other sales members leads while revealing owned & admin views', async () => {
+    const { canSeeFullPhone, formatMaskedPhone, getVisiblePhone } = await import('@/lib/phoneMasking');
+
+    const adminUser = {
+      id: 'usr-admin',
+      name: 'Admin',
+      email: 'admin@eus.in',
+      role: 'admin' as const,
+      avatarInitials: 'AD',
+      isActive: true,
+    };
+    const salesA = {
+      id: 'usr-sales-a',
+      name: 'Sales A',
+      email: 'salesa@eus.in',
+      role: 'sales_executive' as const,
+      avatarInitials: 'SA',
+      isActive: true,
+      permissions: { assignedLeadTypes: ['Meta Ads'] },
+    };
+    const salesB = {
+      id: 'usr-sales-b',
+      name: 'Sales B',
+      email: 'salesb@eus.in',
+      role: 'sales_executive' as const,
+      avatarInitials: 'SB',
+      isActive: true,
+      permissions: { assignedLeadTypes: ['BuyOut/Third-Party'] },
+    };
+    const privilegedSales = {
+      id: 'usr-sales-c',
+      name: 'Sales C',
+      email: 'salesc@eus.in',
+      role: 'sales_executive' as const,
+      avatarInitials: 'SC',
+      isActive: true,
+      permissions: { canViewOtherNumbers: true },
+    };
+
+    const metaLeadAssignedToA = {
+      phone: '+91 9876543210',
+      assignedTo: 'usr-sales-a',
+      source: 'Meta Ads' as const,
+    };
+    const buyoutLeadAssignedToB = {
+      phone: '+91 9123456789',
+      assignedTo: 'usr-sales-b',
+      source: 'BuyOut/Third-Party' as const,
+    };
+    const unassignedBuyoutLead = {
+      phone: '+91 9988776655',
+      assignedTo: null,
+      source: 'BuyOut/Third-Party' as const,
+    };
+
+    expect(formatMaskedPhone('+91 9876543210')).toBe('+91 ••••••3210');
+
+    // Admin and explicitly permitted sales see everything
+    expect(canSeeFullPhone(buyoutLeadAssignedToB, adminUser)).toBe(true);
+    expect(canSeeFullPhone(metaLeadAssignedToA, privilegedSales)).toBe(true);
+
+    // Sales A sees own Meta Ads lead in full, but Sales B BuyOut lead is masked
+    const ownView = getVisiblePhone(metaLeadAssignedToA, salesA);
+    expect(ownView.isMasked).toBe(false);
+    expect(ownView.displayPhone).toBe('+91 9876543210');
+    expect(ownView.fullPhone).toBe('+91 9876543210');
+
+    const otherView = getVisiblePhone(buyoutLeadAssignedToB, salesA);
+    expect(otherView.isMasked).toBe(true);
+    expect(otherView.displayPhone).toBe('+91 ••••••6789');
+    expect(otherView.fullPhone).toBeNull();
+
+    // Unassigned BuyOut lead respects assignedLeadTypes routing
+    expect(canSeeFullPhone(unassignedBuyoutLead, salesB)).toBe(true);
+    expect(canSeeFullPhone(unassignedBuyoutLead, salesA)).toBe(false);
+  });
+
+  test('evaluateSmartLeadSearch does not match hidden phone digits when viewer lacks phone visibility', async () => {
+    const { evaluateSmartLeadSearch } = await import('@/lib/smartLeadSearch');
+
+    const salesA = {
+      id: 'usr-sales-a',
+      name: 'Sales A',
+      email: 'salesa@eus.in',
+      role: 'sales_executive' as const,
+      avatarInitials: 'SA',
+      isActive: true,
+    };
+    const adminUser = {
+      id: 'usr-admin',
+      name: 'Admin',
+      email: 'admin@eus.in',
+      role: 'admin' as const,
+      avatarInitials: 'AD',
+      isActive: true,
+    };
+    const otherLead = {
+      id: 'lead-privacy-1',
+      leadNumber: 'EUS-2026-9999',
+      name: 'Confidential Client',
+      phone: '+91 9811223344',
+      source: 'BuyOut/Third-Party' as const,
+      propertyType: '3 BHK' as const,
+      location: 'Mumbai',
+      estimatedBudget: 950000,
+      stage: 'new_lead' as const,
+      status: 'active' as const,
+      assignedTo: 'usr-sales-b',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      tags: [],
+    };
+
+    const hiddenSearch = evaluateSmartLeadSearch(otherLead as any, '981122', undefined, { viewer: salesA });
+    expect(hiddenSearch.matched).toBe(false);
+
+    const adminSearch = evaluateSmartLeadSearch(otherLead as any, '981122', undefined, { viewer: adminUser });
+    expect(adminSearch.matched).toBe(true);
+  });
+
+  test('matchesLeadWorkspaceTab accurately separates ongoing, site_visits, boq_sent, booked, and lost leads', async () => {
+    const { matchesLeadWorkspaceTab, CORE_PIPELINE_COLUMNS, STAGES } = await import('@/lib/pipeline');
+
+    expect(CORE_PIPELINE_COLUMNS.length).toBe(7);
+    const coveredStages = new Set(CORE_PIPELINE_COLUMNS.flatMap((c) => c.stageIds));
+    for (const s of STAGES) {
+      expect(coveredStages.has(s.id)).toBe(true);
+    }
+
+    const quotedIds = new Set(['l-quoted']);
+    const visitFollowIds = new Set(['l-visit-fu']);
+
+    expect(matchesLeadWorkspaceTab({ id: 'l-new', stage: 'new_lead' }, 'ongoing', quotedIds, visitFollowIds)).toBe(true);
+    expect(matchesLeadWorkspaceTab({ id: 'l-won', stage: 'booking_token' }, 'ongoing', quotedIds, visitFollowIds)).toBe(false);
+    expect(matchesLeadWorkspaceTab({ id: 'l-lost', stage: 'lost' }, 'ongoing', quotedIds, visitFollowIds)).toBe(false);
+
+    expect(matchesLeadWorkspaceTab({ id: 'l-sv', stage: 'site_visit_scheduled' }, 'site_visits', quotedIds, visitFollowIds)).toBe(true);
+    expect(matchesLeadWorkspaceTab({ id: 'l-visit-fu', stage: 'contacted' }, 'site_visits', quotedIds, visitFollowIds)).toBe(true);
+    expect(matchesLeadWorkspaceTab({ id: 'l-sv-date', stage: 'lead_qualified', siteVisitDate: '2026-12-10' }, 'site_visits', quotedIds, visitFollowIds)).toBe(true);
+
+    expect(matchesLeadWorkspaceTab({ id: 'l-boq', stage: 'quotation_sent' }, 'boq_sent', quotedIds, visitFollowIds)).toBe(true);
+    expect(matchesLeadWorkspaceTab({ id: 'l-quoted', stage: 'requirement_discussion' }, 'boq_sent', quotedIds, visitFollowIds)).toBe(true);
+    expect(matchesLeadWorkspaceTab({ id: 'l-new', stage: 'new_lead' }, 'boq_sent', quotedIds, visitFollowIds)).toBe(false);
+
+    expect(matchesLeadWorkspaceTab({ id: 'l-won', stage: 'booking_token' }, 'booked', quotedIds, visitFollowIds)).toBe(true);
+    expect(matchesLeadWorkspaceTab({ id: 'l-lost', stage: 'not_interested' }, 'lost', quotedIds, visitFollowIds)).toBe(true);
+  });
+
+  test('bulkAssignLeads updates multiple leads to a target sales member', async () => {
+    const { useLeadStore } = await import('@/store/useLeadStore');
+    const now = new Date().toISOString();
+    useLeadStore.setState({
+      leads: [
+        {
+          id: 'bulk-1',
+          leadNumber: 'EUS-2026-101',
+          name: 'Lead One',
+          phone: '+91 9000000001',
+          source: 'Meta Ads',
+          propertyType: '2 BHK',
+          location: 'Mumbai',
+          estimatedBudget: 500000,
+          stage: 'new_lead',
+          status: 'active',
+          assignedTo: 'usr-old',
+          createdAt: now,
+          updatedAt: now,
+          tags: [],
+        } as any,
+        {
+          id: 'bulk-2',
+          leadNumber: 'EUS-2026-102',
+          name: 'Lead Two',
+          phone: '+91 9000000002',
+          source: 'BuyOut/Third-Party',
+          propertyType: '3 BHK',
+          location: 'Pune',
+          estimatedBudget: 850000,
+          stage: 'contacted',
+          status: 'active',
+          assignedTo: 'usr-old',
+          createdAt: now,
+          updatedAt: now,
+          tags: [],
+        } as any,
+      ],
+    });
+
+    const updated = await useLeadStore.getState().bulkAssignLeads(['bulk-1', 'bulk-2'], 'usr-new', 'Admin', 'Sales New');
+    expect(updated).toBe(2);
+    const leadsAfter = useLeadStore.getState().leads;
+    expect(leadsAfter.every((l) => l.assignedTo === 'usr-new')).toBe(true);
+  });
+});
+
+
 
 
 

@@ -9,6 +9,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { StageId, ActivityType } from '@/types';
 import { STAGES, getStageConfig, getNextStage } from '@/lib/pipeline';
 import { formatINR, daysSince, formatDateTime, extractIndianPhoneDigits, formatIndianPhoneInput, isValidIndianPhone } from '@/lib/utils';
+import { getVisiblePhone } from '@/lib/phoneMasking';
 import { useUiStore } from '@/store/useUiStore';
 import { MonogramAvatar } from '@/components/leads/MonogramAvatar';
 import { TemperatureBadge, StageBadge } from '@/components/leads/StageBadges';
@@ -81,7 +82,7 @@ export function LeadDetail() {
   const { followUps, addFollowUp, completeFollowUp } = useFollowUpStore();
   const { quotations } = useQuotationStore();
   const { projects } = useProjectStore();
-  const { isOwner, isManager, canDeleteLead, canReassignLead } = usePermission();
+  const { isAdmin, isOwner, isManager, canDeleteLead, canReassignLead, canViewOtherNumbers } = usePermission();
   const currency = useUiStore((s) => s.currency);
 
   const lead = leads.find((l) => l.id === id);
@@ -168,6 +169,12 @@ export function LeadDetail() {
   const leadQuotations = quotations.filter((q) => q.leadId === lead.id);
   const leadProject = projects.find((p) => p.leadId === lead.id);
   const assignee = users.find((u) => u.id === lead.assignedTo);
+  const visiblePhone = getVisiblePhone(lead, currentUser, {
+    isAdmin,
+    isOwner,
+    isManager,
+    canViewOtherNumbers,
+  });
   const leadScore = calculateLeadScore(lead);
   const slaInfo = getLeadSlaInfo(lead);
   const rottingInfo = getLeadRottingInfo(lead);
@@ -445,22 +452,39 @@ export function LeadDetail() {
               <div className="flex flex-wrap items-center gap-2 mt-2">
                 {!isEditingPhone ? (
                   <>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-ink bg-surface-subtle border border-border/80 px-2.5 py-1 rounded-input">
-                      <Phone className="w-3 h-3 text-bronze" />
-                      <span>{lead.phone}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPhoneDigitsDraft(extractIndianPhoneDigits(lead.phone));
-                        setIsEditingPhone(true);
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-text hover:text-gold transition-colors px-2 py-1 rounded hover:bg-surface-subtle"
-                      title="Edit lead phone number (+91 & 10 digits only)"
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1.5 font-mono text-xs font-semibold px-2.5 py-1 rounded-input border',
+                        visiblePhone.isMasked
+                          ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                          : 'bg-surface-subtle text-ink border-border/80'
+                      )}
+                      title={
+                        visiblePhone.isMasked
+                          ? 'Full phone hidden — assigned to another sales executive'
+                          : 'Full contact number'
+                      }
                     >
-                      <Edit2 className="w-3 h-3" />
-                      <span>Edit Number</span>
-                    </button>
+                      <Phone className="w-3 h-3 text-bronze" />
+                      <span>{visiblePhone.displayPhone}</span>
+                      {visiblePhone.isMasked && (
+                        <span className="text-[9px] uppercase tracking-wider font-bold">(Masked)</span>
+                      )}
+                    </span>
+                    {!visiblePhone.isMasked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhoneDigitsDraft(extractIndianPhoneDigits(lead.phone));
+                          setIsEditingPhone(true);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-text hover:text-gold transition-colors px-2 py-1 rounded hover:bg-surface-subtle"
+                        title="Edit lead phone number (+91 & 10 digits only)"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>Edit Number</span>
+                      </button>
+                    )}
                     {!isEditingConfig && (
                       <button
                         type="button"
@@ -705,21 +729,33 @@ export function LeadDetail() {
             <span>Log Client Remark</span>
           </button>
 
-          <a
-            href={`tel:${lead.phone}`}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-input border border-border bg-surface hover:bg-surface-subtle text-xs font-medium text-ink transition-colors shadow-xs"
-          >
-            <Phone className="w-3.5 h-3.5 text-bronze" />
-            <span>Call</span>
-          </a>
+          {!visiblePhone.isMasked ? (
+            <a
+              href={`tel:${lead.phone}`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-input border border-border bg-surface hover:bg-surface-subtle text-xs font-medium text-ink transition-colors shadow-xs"
+            >
+              <Phone className="w-3.5 h-3.5 text-bronze" />
+              <span>Call</span>
+            </a>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-input border border-amber-500/30 bg-amber-500/10 text-xs font-medium text-amber-400 cursor-not-allowed"
+              title="Phone number is masked because this lead belongs to another sales member"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>Number Locked</span>
+            </span>
+          )}
 
-          <button
-            onClick={() => setWhatsAppModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-input border border-[#25D366]/30 bg-[#25D366]/10 text-[#25D366] hover:bg-[#25D366]/20 text-xs font-semibold transition-colors shadow-xs"
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>WhatsApp</span>
-          </button>
+          {!visiblePhone.isMasked && (
+            <button
+              onClick={() => setWhatsAppModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-input border border-[#25D366]/30 bg-[#25D366]/10 text-[#25D366] hover:bg-[#25D366]/20 text-xs font-semibold transition-colors shadow-xs"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>WhatsApp</span>
+            </button>
+          )}
 
           <a
             href={`mailto:${lead.email}`}
@@ -883,15 +919,21 @@ export function LeadDetail() {
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
                   <div>
                     <span className="text-muted-text text-[10px] uppercase font-semibold block">WhatsApp Number</span>
-                    <a
-                      href={`https://wa.me/${(lead.whatsappNumber || lead.phone).replace(/[^0-9]/g, '')}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-mono text-emerald-400 hover:underline flex items-center gap-1 mt-0.5"
-                    >
-                      <span>{lead.whatsappNumber || lead.phone}</span>
-                      <ExternalLink className="w-3 h-3 inline" />
-                    </a>
+                    {!visiblePhone.isMasked ? (
+                      <a
+                        href={`https://wa.me/${(lead.whatsappNumber || lead.phone).replace(/[^0-9]/g, '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-emerald-400 hover:underline flex items-center gap-1 mt-0.5"
+                      >
+                        <span>{lead.whatsappNumber || lead.phone}</span>
+                        <ExternalLink className="w-3 h-3 inline" />
+                      </a>
+                    ) : (
+                      <span className="font-mono text-amber-400 flex items-center gap-1 mt-0.5">
+                        {visiblePhone.displayPhone} (Locked)
+                      </span>
+                    )}
                   </div>
                   <div>
                     <span className="text-muted-text text-[10px] uppercase font-semibold block">Decision Maker</span>

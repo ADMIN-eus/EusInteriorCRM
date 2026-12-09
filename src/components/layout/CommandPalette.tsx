@@ -5,6 +5,7 @@ import { useLeadStore } from '@/store/useLeadStore';
 import { usePermission } from '@/hooks/usePermission';
 import { formatINR } from '@/lib/utils';
 import { smartSearchLeads } from '@/lib/smartLeadSearch';
+import { getVisiblePhone } from '@/lib/phoneMasking';
 import { useAuthStore } from '@/store/useAuthStore';
 import { getStageConfig } from '@/lib/pipeline';
 import {
@@ -28,7 +29,7 @@ import { MonogramAvatar } from '../leads/MonogramAvatar';
 export function CommandPalette() {
   const { commandPaletteOpen, setCommandPaletteOpen, setQuickAddModalOpen } = useUiStore();
   const leads = useLeadStore((s) => s.leads);
-  const users = useAuthStore((s) => s.users);
+  const { currentUser, users } = useAuthStore();
   const {
     isAdmin,
     canAccessDashboard,
@@ -78,7 +79,7 @@ export function CommandPalette() {
   ];
 
   const filteredLeadMatches = query.trim()
-    ? smartSearchLeads(leads, query, users).slice(0, 8)
+    ? smartSearchLeads(leads, query, users, { viewer: currentUser }).slice(0, 8)
     : [];
 
   const handleSelectNav = (path: string) => {
@@ -174,7 +175,7 @@ export function CommandPalette() {
                           </span>
                         </div>
                         <p className="text-[10px] text-muted-text truncate">
-                          {lead.phone} • {lead.locality} • {formatINR(lead.budget, true)}
+                          {getVisiblePhone(lead, currentUser).displayPhone} • {lead.locality} • {formatINR(lead.budget, true)}
                           {matchedFields.length > 0 ? ` • Matched: ${matchedFields.join(', ')}` : ''}
                         </p>
                       </div>

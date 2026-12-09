@@ -372,8 +372,19 @@ export function QuickAddModal() {
                         if (e.target.value === '__custom__') {
                           setIsCustomSource(true);
                         } else {
+                          const nextSource = e.target.value as LeadSource;
                           setIsCustomSource(false);
-                          setSource(e.target.value as LeadSource);
+                          setSource(nextSource);
+                          const routedMember = users.find(
+                            (u) =>
+                              u.status !== 'inactive' &&
+                              u.permissions?.assignedLeadTypes?.some(
+                                (t) => t.trim().toLowerCase() === String(nextSource).trim().toLowerCase()
+                              )
+                          );
+                          if (routedMember) {
+                            setAssignedTo(routedMember.id);
+                          }
                         }
                       }}
                       className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink focus:border-bronze focus:outline-none"

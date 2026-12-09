@@ -250,6 +250,115 @@ export function getNextStage(currentStageId: StageId): StageId | null {
   return next ? next.id : null;
 }
 
+export interface CorePipelineColumn {
+  id: string;
+  title: string;
+  color: string;
+  defaultStage: StageId;
+  stageIds: StageId[];
+  description: string;
+}
+
+export const CORE_PIPELINE_COLUMNS: CorePipelineColumn[] = [
+  {
+    id: 'new_untouched',
+    title: 'New / Untouched',
+    color: '#A47551',
+    defaultStage: 'new_lead',
+    stageIds: ['new_lead', 'not_contacted', 'contact_attempted'],
+    description: 'Fresh enquiries & outreach attempts awaiting connection',
+  },
+  {
+    id: 'connected_qualified',
+    title: 'Connected & Ongoing',
+    color: '#6B8F71',
+    defaultStage: 'connected',
+    stageIds: ['connected', 'contacted', 'qualified', 'consultation_scheduled', 'future_followup', 'on_hold'],
+    description: 'Active conversations, budget discovery & studio consultations',
+  },
+  {
+    id: 'site_visit',
+    title: 'Site Visit & Design',
+    color: '#5B7C99',
+    defaultStage: 'site_visit_scheduled',
+    stageIds: ['site_visit_scheduled', 'site_visit_done', 'requirement_discussion', 'design_concept'],
+    description: 'On-site laser measurements, floor plans & 3D concepts',
+  },
+  {
+    id: 'boq_sent',
+    title: 'BOQ Sent & Negotiation',
+    color: '#D4AF37',
+    defaultStage: 'quotation_sent',
+    stageIds: ['quotation_preparation', 'quotation_sent', 'negotiation'],
+    description: 'Itemized BOQ proposals & commercial finalization',
+  },
+  {
+    id: 'booked',
+    title: 'Booking Confirmed',
+    color: '#10B981',
+    defaultStage: 'booking_token',
+    stageIds: ['booking_token', 'design_contract'],
+    description: 'Booking token received & design contract signed',
+  },
+  {
+    id: 'execution',
+    title: 'Execution & Handover',
+    color: '#8B5CF6',
+    defaultStage: 'production_execution',
+    stageIds: ['production_execution', 'installation_finishing', 'handover', 'post_handover'],
+    description: 'Factory joinery production, fit-out & final handover',
+  },
+  {
+    id: 'lost',
+    title: 'Lost / Not Interested',
+    color: '#C05A46',
+    defaultStage: 'lost',
+    stageIds: ['lost', 'not_interested'],
+    description: 'Closed lost or declined enquiries',
+  },
+];
+
+export type LeadWorkspaceTab = 'all' | 'ongoing' | 'site_visits' | 'boq_sent' | 'booked' | 'lost';
+
+const BOOKED_STAGE_SET = new Set<StageId>([
+  'booking_token',
+  'design_contract',
+  'production_execution',
+  'installation_finishing',
+  'handover',
+  'post_handover',
+]);
+const LOST_STAGE_SET = new Set<StageId>(['lost', 'not_interested']);
+const SITE_VISIT_STAGE_SET = new Set<StageId>(['site_visit_scheduled', 'site_visit_done']);
+const BOQ_SENT_STAGE_SET = new Set<StageId>(['quotation_preparation', 'quotation_sent', 'negotiation']);
+
+export function matchesLeadWorkspaceTab(
+  lead: { id: string; stage: StageId; siteVisitDate?: string; siteVisitStatus?: string },
+  tab: LeadWorkspaceTab,
+  quotedLeadIds: Set<string>,
+  siteVisitFollowUpLeadIds: Set<string>
+): boolean {
+  if (tab === 'all') return true;
+  if (tab === 'lost') return LOST_STAGE_SET.has(lead.stage);
+  if (tab === 'booked') return BOOKED_STAGE_SET.has(lead.stage);
+  if (tab === 'site_visits') {
+    return (
+      !LOST_STAGE_SET.has(lead.stage) &&
+      (SITE_VISIT_STAGE_SET.has(lead.stage) ||
+        (Boolean(lead.siteVisitDate) && lead.siteVisitStatus !== 'cancelled') ||
+        siteVisitFollowUpLeadIds.has(lead.id))
+    );
+  }
+  if (tab === 'boq_sent') {
+    return (
+      !LOST_STAGE_SET.has(lead.stage) &&
+      (BOQ_SENT_STAGE_SET.has(lead.stage) || quotedLeadIds.has(lead.id))
+    );
+  }
+  // 'ongoing': all active sales leads not yet booked/won or lost
+  return !LOST_STAGE_SET.has(lead.stage) && !BOOKED_STAGE_SET.has(lead.stage);
+}
+
 export function getPrevStage(currentStageId: StageId): StageId | null {
   const current = getStageConfig(currentStageId);
   if (current.phase === 'special' || current.order <= 1) return null;

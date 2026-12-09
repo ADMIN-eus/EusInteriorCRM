@@ -1,5 +1,6 @@
-import { Lead, FollowUp, Project, NotificationItem, NotificationDateBucket } from '@/types';
+import { Lead, FollowUp, Project, NotificationItem, NotificationDateBucket, User } from '@/types';
 import { format, addDays, parseISO } from 'date-fns';
+import { getVisiblePhone } from '@/lib/phoneMasking';
 
 function normalizeYmd(raw?: string | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
@@ -54,6 +55,7 @@ export interface GenerateDateNotificationInput {
   readIds?: string[];
   dismissedIds?: string[];
   lookaheadDays?: number;
+  viewer?: User | null;
 }
 
 /**
@@ -69,6 +71,7 @@ export function generateDateWiseNotifications({
   readIds = [],
   dismissedIds = [],
   lookaheadDays = 14,
+  viewer,
 }: GenerateDateNotificationInput): NotificationItem[] {
   const todayYmd = format(referenceDate, 'yyyy-MM-dd');
   const tomorrowYmd = format(addDays(referenceDate, 1), 'yyyy-MM-dd');
@@ -101,6 +104,13 @@ export function generateDateWiseNotifications({
     const catLabel = formatFollowUpCategory(fu.type);
     const timePart = fu.time ? ` at ${fu.time}` : '';
     const locPart = parentLead?.locality ? ` • ${parentLead.locality}` : '';
+    const rawPhone = fu.leadPhone || parentLead?.phone || '';
+    const displayPhone = viewer
+      ? getVisiblePhone(
+          { phone: rawPhone, assignedTo: fu.assignedTo || parentLead?.assignedTo, source: parentLead?.source },
+          viewer
+        ).displayPhone
+      : rawPhone;
 
     items.push({
       id,
@@ -111,7 +121,7 @@ export function generateDateWiseNotifications({
           : bucket === 'today'
             ? `${catLabel} Today${timePart}: ${fu.leadName}`
             : `${catLabel} (${humanLabel}): ${fu.leadName}`,
-      message: `${fu.note || `${catLabel} scheduled`}${timePart}${locPart} (${fu.leadPhone || parentLead?.phone || ''})`.trim(),
+      message: `${fu.note || `${catLabel} scheduled`}${timePart}${locPart} (${displayPhone})`.trim(),
       timestamp: `${dueYmd}T${fu.time && /^\d{2}:\d{2}/.test(fu.time) ? fu.time.slice(0, 5) : '09:00'}:00`,
       read: readSet.has(id),
       leadId: fu.leadId,
@@ -139,6 +149,7 @@ export function generateDateWiseNotifications({
     if (dismissedSet.has(id)) continue;
 
     const addrPart = lead.siteVisitAddress || lead.locality;
+    const visitDisplayPhone = viewer ? getVisiblePhone(lead, viewer).displayPhone : lead.phone;
     items.push({
       id,
       type: 'site_visit',
@@ -148,7 +159,7 @@ export function generateDateWiseNotifications({
           : bucket === 'today'
             ? `Site Visit Scheduled Today: ${lead.name}`
             : `Site Visit (${humanLabel}): ${lead.name}`,
-      message: `${lead.propertyType} at ${addrPart}${lead.siteVisitRemarks ? ` — ${lead.siteVisitRemarks}` : ''} (${lead.phone})`,
+      message: `${lead.propertyType} at ${addrPart}${lead.siteVisitRemarks ? ` — ${lead.siteVisitRemarks}` : ''} (${visitDisplayPhone})`,
       timestamp: `${visitYmd}T10:00:00`,
       read: readSet.has(id),
       leadId: lead.id,

@@ -12,6 +12,7 @@ import {
 } from '@/services/googleSheetService';
 import {
   pushLeadToMongo,
+  pushAllToMongo,
   deleteLeadFromMongo,
   deleteLeadsFromMongo,
   clearLeadsInMongo,
@@ -61,6 +62,7 @@ interface LeadState {
   checkDuplicatePhone: (phone: string, excludeId?: string) => Lead | undefined;
   addLead: (lead: Omit<Lead, 'id' | 'leadCode' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'phase'>) => Lead;
   updateLead: (id: string, updates: Partial<Lead>, actorName?: string) => void;
+  bulkAssignLeads: (ids: string[], targetUserId: string, actorName?: string, targetUserName?: string) => number;
   deleteLead: (id: string) => void;
   deleteLeads: (ids: string[]) => void;
   clearAllLeads: () => void;
@@ -278,6 +280,37 @@ export const useLeadStore = create<LeadState>()(
 
           pushLeadToMongo(targetLead).catch(() => {});
         }
+      },
+
+      bulkAssignLeads: (ids: string[], targetUserId: string, actorName = 'Admin', targetUserName = 'Team Member') => {
+        if (!ids.length || !targetUserId) return 0;
+        const idSet = new Set(ids);
+        const now = formatISO(new Date());
+        const updatedList: Lead[] = [];
+
+        set((state) => ({
+          leads: state.leads.map((l) => {
+            if (!idSet.has(l.id)) return l;
+            const next = { ...l, assignedTo: targetUserId, updatedAt: now };
+            updatedList.push(next);
+            return next;
+          }),
+        }));
+
+        if (updatedList.length > 0) {
+          saveLeadsToDb(get().leads).catch(() => {});
+          pushAllToMongo({ leads: updatedList }).catch(() => {});
+          auditLog({
+            action: 'update',
+            category: 'lead',
+            severity: 'info',
+            title: `Bulk Assigned ${updatedList.length} Leads to ${targetUserName}`,
+            description: `${actorName} assigned ${updatedList.length} lead(s) to ${targetUserName}.`,
+            metadata: { count: updatedList.length, targetUserId, leadIds: ids.slice(0, 50) },
+          });
+        }
+
+        return updatedList.length;
       },
 
       deleteLead: (id: string) => {

@@ -46,8 +46,27 @@ import {
   Briefcase,
   BarChart3,
   UserCog,
+  Layers,
 } from 'lucide-react';
 import { toast } from 'sonner';
+
+const LEAD_TYPE_OPTIONS = [
+  'Meta Ads',
+  'BuyOut/Third-Party',
+  'Google Ads',
+  'Instagram',
+  'Facebook Ads',
+  'Google',
+  'Website',
+  'Channel Partner',
+  'Broker / Consultant',
+  'Reference',
+  'Personal reference',
+  'Walk-in',
+  'Architect Partner',
+  'Direct Inbound',
+  '99acres/Housing',
+];
 
 // Default role permissions templates
 const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
@@ -64,6 +83,8 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canExportData: true,
     canImportData: true,
     canViewFinancials: true,
+    canViewOtherNumbers: true,
+    assignedLeadTypes: [],
     canAccessDashboard: true,
     canAccessProjects: true,
     canAccessCalendar: true,
@@ -83,6 +104,8 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canExportData: true,
     canImportData: true,
     canViewFinancials: true,
+    canViewOtherNumbers: true,
+    assignedLeadTypes: [],
     canAccessDashboard: true,
     canAccessProjects: true,
     canAccessCalendar: true,
@@ -102,6 +125,8 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canExportData: true,
     canImportData: false,
     canViewFinancials: true,
+    canViewOtherNumbers: true,
+    assignedLeadTypes: [],
     canAccessDashboard: true,
     canAccessProjects: true,
     canAccessCalendar: true,
@@ -121,6 +146,8 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canExportData: false,
     canImportData: false,
     canViewFinancials: false,
+    canViewOtherNumbers: false, // Other sales members' lead phone numbers are masked (+91 ••••••XXXX)
+    assignedLeadTypes: [],
     canAccessDashboard: false,
     canAccessProjects: false,
     canAccessCalendar: false,
@@ -140,6 +167,8 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canExportData: false,
     canImportData: false,
     canViewFinancials: false,
+    canViewOtherNumbers: false,
+    assignedLeadTypes: [],
     canAccessDashboard: false,
     canAccessProjects: true,
     canAccessCalendar: true,
@@ -160,9 +189,13 @@ export function Team() {
     updateUserPermissions,
     resetUsers,
   } = useAuthStore();
-  const { leads } = useLeadStore();
+  const { leads, bulkAssignLeads } = useLeadStore();
   const { isOwner, isAdmin, isManager, canManageTeam } = usePermission();
   const currency = useUiStore((s) => s.currency);
+
+  const [routeLeadType, setRouteLeadType] = useState<string>('Meta Ads');
+  const [routeMemberId, setRouteMemberId] = useState<string>('');
+  const [routeIncludeAssigned, setRouteIncludeAssigned] = useState<boolean>(true);
 
   // Non-admin members are strictly blocked from seeing or accessing the Admin Panel
   if (!isAdmin) {
@@ -496,6 +529,98 @@ export function Team() {
         </div>
       </div>
 
+      {/* 2b. Admin Lead-Type Routing & Privacy Console */}
+      <div className="card-luxe p-4 sm:p-5 border border-gold/30 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="font-serif font-bold text-base text-ink flex items-center gap-2">
+              <Shield className="w-4 h-4 text-gold" />
+              <span>Lead Type Routing &amp; Sales Phone Privacy Control</span>
+            </h3>
+            <p className="text-xs text-muted-text">
+              Assign separate channels like <strong>Meta Ads</strong> or <strong>BuyOut/Third-Party</strong> to specific sales members. Non-assigned sales members only see masked numbers (<code>+91 ••••••XXXX</code>).
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <select
+            value={routeLeadType}
+            onChange={(e) => setRouteLeadType(e.target.value)}
+            className="h-9 rounded-input border border-border bg-surface px-3 text-xs text-ink font-medium focus:border-gold focus:outline-none"
+          >
+            {LEAD_TYPE_OPTIONS.map((src) => (
+              <option key={src} value={src}>
+                Lead Type: {src}
+              </option>
+            ))}
+          </select>
+
+          <span className="text-xs text-muted-text font-mono">&rarr;</span>
+
+          <select
+            value={routeMemberId}
+            onChange={(e) => setRouteMemberId(e.target.value)}
+            className="h-9 rounded-input border border-border bg-surface px-3 text-xs text-ink font-medium focus:border-gold focus:outline-none"
+          >
+            <option value="">Select Sales Member...</option>
+            {users.filter((u) => u.status !== 'inactive').map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name} ({u.role.replace('_', ' ')})
+              </option>
+            ))}
+          </select>
+
+          <label className="flex items-center gap-1.5 text-xs text-muted-text cursor-pointer select-none px-2">
+            <input
+              type="checkbox"
+              checked={routeIncludeAssigned}
+              onChange={(e) => setRouteIncludeAssigned(e.target.checked)}
+              className="rounded border-border text-gold focus:ring-gold"
+            />
+            <span>Include already-assigned leads of this type</span>
+          </label>
+
+          <Button
+            type="button"
+            variant="bronze-glow"
+            size="sm"
+            onClick={() => {
+              const targetUser = users.find((u) => u.id === routeMemberId);
+              if (!targetUser) {
+                toast.error('Please select a Sales Member to route leads to.');
+                return;
+              }
+              const matchingLeads = leads.filter(
+                (l) =>
+                  (l.source || '').trim().toLowerCase() === routeLeadType.toLowerCase() &&
+                  (routeIncludeAssigned || !l.assignedTo)
+              );
+              const existingTypes = targetUser.permissions?.assignedLeadTypes || [];
+              const mergedTypes = Array.from(new Set([...existingTypes, routeLeadType]));
+              updateUserPermissions(targetUser.id, { assignedLeadTypes: mergedTypes });
+
+              const count = bulkAssignLeads(
+                matchingLeads.map((l) => l.id),
+                targetUser.id,
+                currentUser.name,
+                targetUser.name
+              );
+
+              toast.success(`Routed "${routeLeadType}" → ${targetUser.name}!`, {
+                description:
+                  count > 0
+                    ? `Assigned ${count} existing "${routeLeadType}" leads and configured future auto-routing.`
+                    : `Auto-routing configured for future "${routeLeadType}" leads.`,
+              });
+            }}
+            className="text-xs btn-gold-luxe font-bold ml-auto"
+          >
+            Assign Lead Type &amp; Route ({leads.filter((l) => (l.source || '').toLowerCase() === routeLeadType.toLowerCase() && (routeIncludeAssigned || !l.assignedTo)).length})
+          </Button>
+        </div>
+      </div>
+
       {/* 3. Search and Role Filter Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
@@ -509,11 +634,10 @@ export function Team() {
             <button
               key={tab.id}
               onClick={() => setRoleFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${
-                roleFilter === tab.id
-                  ? 'bg-gold/15 text-gold border border-gold/40 shadow-sm'
-                  : 'bg-surface border border-border/80 text-muted-text hover:text-ink hover:bg-surface-subtle'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${roleFilter === tab.id
+                ? 'bg-gold/15 text-gold border border-gold/40 shadow-sm'
+                : 'bg-surface border border-border/80 text-muted-text hover:text-ink hover:bg-surface-subtle'
+                }`}
             >
               <span>{tab.label}</span>
               <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-border/40 font-mono">
@@ -567,9 +691,8 @@ export function Team() {
           return (
             <div
               key={member.id}
-              className={`card-luxe p-5 space-y-4 hover:border-gold/50 transition-all flex flex-col justify-between relative group ${
-                isInactive ? 'opacity-70 bg-surface/60' : ''
-              } ${isCurrentUser ? 'ring-1 ring-gold/40' : ''}`}
+              className={`card-luxe p-5 space-y-4 hover:border-gold/50 transition-all flex flex-col justify-between relative group ${isInactive ? 'opacity-70 bg-surface/60' : ''
+                } ${isCurrentUser ? 'ring-1 ring-gold/40' : ''}`}
             >
               <div>
                 {/* Top Member Card Header */}
@@ -582,9 +705,8 @@ export function Team() {
                         className="w-12 h-12 rounded-full object-cover border border-gold/30 shadow-sm"
                       />
                       <span
-                        className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-surface ${
-                          isInactive ? 'bg-status-rust' : 'bg-status-sage'
-                        }`}
+                        className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-surface ${isInactive ? 'bg-status-rust' : 'bg-status-sage'
+                          }`}
                         title={isInactive ? 'Account Suspended' : 'Account Active'}
                       />
                     </div>
@@ -606,25 +728,24 @@ export function Team() {
 
                       <div className="flex items-center gap-1.5 mt-1">
                         <span
-                          className={`text-[9px] uppercase font-mono px-2 py-0.5 rounded-full border font-bold ${
-                            member.role === 'owner'
-                              ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
-                              : member.role === 'admin'
+                          className={`text-[9px] uppercase font-mono px-2 py-0.5 rounded-full border font-bold ${member.role === 'owner'
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                            : member.role === 'admin'
                               ? 'bg-gold/15 text-gold border-gold/40'
                               : member.role === 'manager'
-                              ? 'bg-status-slate/15 text-status-slate border-status-slate/30'
-                              : member.role === 'sales_executive'
-                              ? 'bg-status-sage/15 text-status-sage border-status-sage/30'
-                              : 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30'
-                          }`}
+                                ? 'bg-status-slate/15 text-status-slate border-status-slate/30'
+                                : member.role === 'sales_executive'
+                                  ? 'bg-status-sage/15 text-status-sage border-status-sage/30'
+                                  : 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30'
+                            }`}
                         >
                           {member.role === 'owner'
                             ? 'Studio Owner'
                             : member.role === 'admin'
-                            ? 'Studio Admin'
-                            : member.role === 'sales_executive'
-                            ? 'Business Development'
-                            : member.role.replace('_', ' ')}
+                              ? 'Studio Admin'
+                              : member.role === 'sales_executive'
+                                ? 'Business Development'
+                                : member.role.replace('_', ' ')}
                         </span>
 
                         {isInactive && (
@@ -648,13 +769,12 @@ export function Team() {
 
                   <div className="w-full bg-border/60 h-2 rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${
-                        quotaPercent >= 100
-                          ? 'bg-status-sage'
-                          : quotaPercent >= 50
+                      className={`h-full rounded-full transition-all ${quotaPercent >= 100
+                        ? 'bg-status-sage'
+                        : quotaPercent >= 50
                           ? 'bg-gold'
                           : 'bg-bronze'
-                      }`}
+                        }`}
                       style={{ width: `${Math.min(100, quotaPercent)}%` }}
                     />
                   </div>
@@ -699,11 +819,10 @@ export function Team() {
                   </span>
                   <div className="flex flex-wrap gap-1">
                     <span
-                      className={`text-[9px] px-1.5 py-0.5 rounded border flex items-center gap-1 ${
-                        perms.canViewAllLeads
-                          ? 'bg-surface-subtle text-ink border-border'
-                          : 'bg-surface text-muted-text border-border/60'
-                      }`}
+                      className={`text-[9px] px-1.5 py-0.5 rounded border flex items-center gap-1 ${perms.canViewAllLeads
+                        ? 'bg-surface-subtle text-ink border-border'
+                        : 'bg-surface text-muted-text border-border/60'
+                        }`}
                     >
                       <Eye className="w-2.5 h-2.5" />
                       {perms.canViewAllLeads ? 'All Leads' : 'Assigned Only'}
@@ -744,7 +863,33 @@ export function Team() {
                         Pass Set
                       </span>
                     )}
+
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 rounded border font-mono ${
+                        perms.canViewOtherNumbers || member.role === 'admin' || member.role === 'owner' || member.role === 'manager'
+                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                          : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                      }`}
+                    >
+                      {perms.canViewOtherNumbers || member.role === 'admin' || member.role === 'owner' || member.role === 'manager'
+                        ? '🔓 Full # Access'
+                        : '🔒 Other # Masked'}
+                    </span>
                   </div>
+
+                  {Array.isArray(perms.assignedLeadTypes) && perms.assignedLeadTypes.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      <span className="text-[9px] font-mono text-muted-text uppercase">Lead Types:</span>
+                      {perms.assignedLeadTypes.map((lt) => (
+                        <span
+                          key={lt}
+                          className="text-[9px] px-1.5 py-0.5 rounded bg-gold/15 text-gold border border-gold/30 font-mono font-semibold"
+                        >
+                          {lt}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -938,11 +1083,10 @@ export function Team() {
                       type="button"
                       key={r.id}
                       onClick={() => handleFormRoleChange(r.id as UserRole)}
-                      className={`p-2.5 rounded-lg border text-left transition-all ${
-                        formRole === r.id
-                          ? 'bg-gold/15 border-gold ring-1 ring-gold shadow-sm'
-                          : 'bg-surface-subtle border-border hover:border-gold/40'
-                      }`}
+                      className={`p-2.5 rounded-lg border text-left transition-all ${formRole === r.id
+                        ? 'bg-gold/15 border-gold ring-1 ring-gold shadow-sm'
+                        : 'bg-surface-subtle border-border hover:border-gold/40'
+                        }`}
                     >
                       <span className="font-serif font-bold text-xs text-ink block capitalize">
                         {r.label}
@@ -977,11 +1121,10 @@ export function Team() {
                       type="button"
                       key={preset.val}
                       onClick={() => setFormTarget(preset.val)}
-                      className={`px-2.5 py-1 rounded text-xs border font-mono transition-all ${
-                        formTarget === preset.val
-                          ? 'bg-gold text-ink font-bold border-gold'
-                          : 'bg-surface border-border text-muted-text hover:text-ink'
-                      }`}
+                      className={`px-2.5 py-1 rounded text-xs border font-mono transition-all ${formTarget === preset.val
+                        ? 'bg-gold text-ink font-bold border-gold'
+                        : 'bg-surface border-border text-muted-text hover:text-ink'
+                        }`}
                     >
                       {preset.label}
                     </button>
@@ -1213,22 +1356,20 @@ export function Team() {
                   <button
                     type="button"
                     onClick={() => setEditStatus('active')}
-                    className={`px-3 py-1 rounded text-xs font-medium transition-all ${
-                      editStatus === 'active'
-                        ? 'bg-status-sage text-white font-bold'
-                        : 'bg-surface border border-border text-muted-text'
-                    }`}
+                    className={`px-3 py-1 rounded text-xs font-medium transition-all ${editStatus === 'active'
+                      ? 'bg-status-sage text-white font-bold'
+                      : 'bg-surface border border-border text-muted-text'
+                      }`}
                   >
                     Active
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditStatus('inactive')}
-                    className={`px-3 py-1 rounded text-xs font-medium transition-all ${
-                      editStatus === 'inactive'
-                        ? 'bg-status-rust text-white font-bold'
-                        : 'bg-surface border border-border text-muted-text'
-                    }`}
+                    className={`px-3 py-1 rounded text-xs font-medium transition-all ${editStatus === 'inactive'
+                      ? 'bg-status-rust text-white font-bold'
+                      : 'bg-surface border border-border text-muted-text'
+                      }`}
                   >
                     Suspended
                   </button>
@@ -1251,11 +1392,10 @@ export function Team() {
                           ...editPermissions,
                         });
                       }}
-                      className={`p-2 rounded-lg border text-center transition-all ${
-                        editRole === r
-                          ? 'bg-gold/15 border-gold ring-1 ring-gold font-bold text-ink'
-                          : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
-                      }`}
+                      className={`p-2 rounded-lg border text-center transition-all ${editRole === r
+                        ? 'bg-gold/15 border-gold ring-1 ring-gold font-bold text-ink'
+                        : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
+                        }`}
                     >
                       <span className="capitalize">{r === 'sales_executive' ? 'Business Dev' : r}</span>
                     </button>
@@ -1532,6 +1672,62 @@ export function Team() {
                     />
                     <span>Can View Studio Revenue & P&L</span>
                   </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer sm:col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editPermissions.canViewOtherNumbers)}
+                      onChange={(e) =>
+                        setEditPermissions({
+                          ...editPermissions,
+                          canViewOtherNumbers: e.target.checked,
+                        })
+                      }
+                      className="rounded border-border text-gold focus:ring-gold"
+                    />
+                    <span>Can View Full Phone Numbers of Other Sales Members&apos; Leads</span>
+                  </label>
+                </div>
+
+                {/* Assigned Lead Types Selector (Meta Ads, BuyOut, Google Ads, etc.) */}
+                <div className="space-y-1.5 pt-2 border-t border-border/80">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-semibold text-ink flex items-center gap-1.5 uppercase font-mono tracking-wider">
+                      <Layers className="w-3.5 h-3.5 text-gold" />
+                      Assigned Lead Types (Auto-Route &amp; Access)
+                    </label>
+                    <span className="text-[10px] font-mono text-muted-text">
+                      {(editPermissions.assignedLeadTypes || []).length} selected
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 p-3 rounded-lg bg-surface-subtle border border-border">
+                    {LEAD_TYPE_OPTIONS.map((lt) => {
+                      const activeList = editPermissions.assignedLeadTypes || [];
+                      const isSelected = activeList.includes(lt);
+                      return (
+                        <button
+                          key={lt}
+                          type="button"
+                          onClick={() => {
+                            const nextTypes = isSelected
+                              ? activeList.filter((item) => item !== lt)
+                              : [...activeList, lt];
+                            setEditPermissions({
+                              ...editPermissions,
+                              assignedLeadTypes: nextTypes,
+                            });
+                          }}
+                          className={`px-2 py-1 rounded-chip text-[11px] font-mono border transition-colors ${
+                            isSelected
+                              ? 'bg-gold/15 border-gold text-gold font-bold'
+                              : 'bg-surface border-border text-muted-text hover:text-ink'
+                          }`}
+                        >
+                          {lt}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* Module Access Privileges (Admin Configurable) */}

@@ -4,6 +4,8 @@ import { Button } from '../ui/button';
 import { X, Send, MessageSquare, ExternalLink } from 'lucide-react';
 import { useLeadStore } from '@/store/useLeadStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { usePermission } from '@/hooks/usePermission';
+import { getVisiblePhone } from '@/lib/phoneMasking';
 import { toast } from 'sonner';
 
 interface WhatsAppModalProps {
@@ -14,12 +16,15 @@ interface WhatsAppModalProps {
 
 export function WhatsAppModal({ lead, isOpen, onClose }: WhatsAppModalProps) {
   const { currentUser } = useAuthStore();
+  const { isAdmin, isOwner, isManager, canViewOtherNumbers } = usePermission();
   const { addActivity, updateLead } = useLeadStore();
 
   const [customMessage, setCustomMessage] = useState('');
   const [selectedTemplateIndex, setSelectedTemplateIndex] = useState(0);
 
   if (!isOpen || !lead) return null;
+
+  const { isMasked } = getVisiblePhone(lead, currentUser, { isAdmin, isOwner, isManager, canViewOtherNumbers });
 
   const templates = [
     {
@@ -55,6 +60,12 @@ export function WhatsAppModal({ lead, isOpen, onClose }: WhatsAppModalProps) {
   const activeMessage = customMessage || templates[selectedTemplateIndex]?.text || '';
 
   const handleSendWhatsApp = () => {
+    if (isMasked) {
+      toast.error('Contact Locked', {
+        description: 'This lead is assigned to another sales member, so the full phone number cannot be accessed.',
+      });
+      return;
+    }
     // Format phone to international digits without spaces/plus for wa.me
     const cleanPhone = (lead.whatsappNumber || lead.phone).replace(/[^0-9]/g, '');
     const finalPhone = cleanPhone.startsWith('91') && cleanPhone.length > 10 ? cleanPhone : `91${cleanPhone.slice(-10)}`;
@@ -179,10 +190,11 @@ export function WhatsAppModal({ lead, isOpen, onClose }: WhatsAppModalProps) {
             variant="primary"
             size="sm"
             onClick={handleSendWhatsApp}
-            className="bg-[#25D366] hover:bg-[#20ba59] text-white"
+            disabled={isMasked}
+            className="bg-[#25D366] hover:bg-[#20ba59] text-white disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5 mr-1.5" />
-            Send via WhatsApp Web / App
+            {isMasked ? 'Number Masked (Other Member Lead)' : 'Send via WhatsApp Web / App'}
           </Button>
         </div>
       </div>

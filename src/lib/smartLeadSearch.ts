@@ -1,5 +1,6 @@
 import { Lead, User } from '@/types';
 import { STAGES } from '@/lib/pipeline';
+import { canSeeFullPhone, PhonePermissionContext } from '@/lib/phoneMasking';
 
 export interface SmartSearchMatch {
   matched: boolean;
@@ -90,7 +91,8 @@ function parseBudgetConstraint(token: string): { min?: number; max?: number } | 
 export function evaluateSmartLeadSearch(
   lead: Lead,
   rawQuery: string,
-  userMap?: Map<string, User>
+  userMap?: Map<string, User>,
+  viewerContext?: { viewer?: User | null; perms?: PhonePermissionContext }
 ): SmartSearchMatch {
   const trimmed = (rawQuery || '').trim();
   if (!trimmed) {
@@ -144,8 +146,15 @@ export function evaluateSmartLeadSearch(
     const tokenDigits = token.replace(/[^0-9]/g, '');
     const tokenCompact = token.replace(/\s+/g, '');
 
-    // 1. Exact/partial phone match (handles +91, 91, formatted spaces, last 4+ digits)
-    if (tokenDigits.length >= 3 && (phoneDigits.includes(tokenDigits) || phoneTen.includes(tokenDigits) || waDigits.includes(tokenDigits))) {
+    // 1. Exact/partial phone match (only if viewer is authorized to see full phone number!)
+    const phoneVisible = viewerContext?.viewer
+      ? canSeeFullPhone(lead, viewerContext.viewer, viewerContext.perms)
+      : true;
+    if (
+      phoneVisible &&
+      tokenDigits.length >= 3 &&
+      (phoneDigits.includes(tokenDigits) || phoneTen.includes(tokenDigits) || waDigits.includes(tokenDigits))
+    ) {
       tokenMatched = true;
       matchedFields.add('Phone');
       totalScore += phoneTen === tokenDigits ? 120 : 85;
@@ -246,13 +255,14 @@ export function evaluateSmartLeadSearch(
 export function smartSearchLeads(
   leads: Lead[],
   rawQuery: string,
-  users: User[] = []
+  users: User[] = [],
+  viewerContext?: { viewer?: User | null; perms?: PhonePermissionContext }
 ): Array<{ lead: Lead; score: number; matchedFields: string[] }> {
   const userMap = new Map(users.map((u) => [u.id, u]));
   const results: Array<{ lead: Lead; score: number; matchedFields: string[] }> = [];
 
   for (const lead of leads) {
-    const res = evaluateSmartLeadSearch(lead, rawQuery, userMap);
+    const res = evaluateSmartLeadSearch(lead, rawQuery, userMap, viewerContext);
     if (res.matched) {
       results.push({ lead, score: res.score, matchedFields: res.matchedFields });
     }

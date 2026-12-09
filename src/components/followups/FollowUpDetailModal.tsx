@@ -5,6 +5,8 @@ import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useLeadStore } from '@/store/useLeadStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUiStore } from '@/store/useUiStore';
+import { usePermission } from '@/hooks/usePermission';
+import { getVisiblePhone } from '@/lib/phoneMasking';
 import { MonogramAvatar } from '@/components/leads/MonogramAvatar';
 import { StageBadge, TemperatureBadge } from '@/components/leads/StageBadges';
 import { formatCurrency, formatDateTime } from '@/lib/utils';
@@ -48,6 +50,7 @@ export function FollowUpDetailModal({
   const { completeFollowUp, rescheduleFollowUp, addFollowUp } = useFollowUpStore();
   const { leads, getActivitiesForLead, addActivity, updateLead, changeLeadStage } = useLeadStore();
   const { currentUser, users } = useAuthStore();
+  const { isAdmin, isOwner, isManager, canViewOtherNumbers } = usePermission();
   const { currency } = useUiStore();
 
   const [outcomeNote, setOutcomeNote] = useState('');
@@ -65,6 +68,9 @@ export function FollowUpDetailModal({
 
   const lead = leads.find((l) => l.id === followUp.leadId);
   const activities = lead ? getActivitiesForLead(lead.id) : [];
+  const visibleLeadPhone = lead
+    ? getVisiblePhone(lead, currentUser, { isAdmin, isOwner, isManager, canViewOtherNumbers })
+    : { displayPhone: '', isMasked: true, fullPhone: null };
 
   const isOverdue =
     followUp.status === 'pending' &&
@@ -254,14 +260,24 @@ export function FollowUpDetailModal({
 
                 {/* Direct Action Hub */}
                 <div className="flex items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/60">
-                  <a
-                    href={`tel:${lead.phone}`}
-                    className="p-2 rounded-input bg-surface border border-border hover:border-gold text-ink font-medium flex items-center gap-1.5 transition-colors shadow-xs"
-                    title={`Call ${lead.phone}`}
-                  >
-                    <Phone className="w-3.5 h-3.5 text-gold" />
-                    <span className="font-mono text-[11px] hidden sm:inline">{lead.phone}</span>
-                  </a>
+                  {!visibleLeadPhone.isMasked ? (
+                    <a
+                      href={`tel:${lead.phone}`}
+                      className="p-2 rounded-input bg-surface border border-border hover:border-gold text-ink font-medium flex items-center gap-1.5 transition-colors shadow-xs"
+                      title={`Call ${lead.phone}`}
+                    >
+                      <Phone className="w-3.5 h-3.5 text-gold" />
+                      <span className="font-mono text-[11px] hidden sm:inline">{lead.phone}</span>
+                    </a>
+                  ) : (
+                    <span
+                      className="p-2 rounded-input bg-surface-subtle border border-border text-muted-text font-medium flex items-center gap-1.5 text-[11px] font-mono"
+                      title="Full number restricted to assigned team member"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>{visibleLeadPhone.displayPhone}</span>
+                    </span>
+                  )}
 
                   {onOpenWhatsApp && (
                     <button

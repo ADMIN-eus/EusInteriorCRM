@@ -12,6 +12,7 @@ import { WhatsAppModal } from '@/components/leads/WhatsAppModal';
 import { MonogramAvatar } from '@/components/leads/MonogramAvatar';
 import { StageBadge, TemperatureBadge } from '@/components/leads/StageBadges';
 import { formatCurrency } from '@/lib/utils';
+import { getVisiblePhone } from '@/lib/phoneMasking';
 import {
   CalendarCheck,
   CheckCircle2,
@@ -57,7 +58,7 @@ export function FollowUps() {
   const { leads } = useLeadStore();
   const { currentUser } = useAuthStore();
   const { currency, setGoogleSheetModalOpen } = useUiStore();
-  const { canViewAllLeads } = usePermission();
+  const { isAdmin, isOwner, isManager, canViewAllLeads, canViewOtherNumbers } = usePermission();
   const navigate = useNavigate();
 
   // State
@@ -589,14 +590,30 @@ export function FollowUps() {
                         </button>
                       )}
 
-                      {/* Direct Phone Link */}
-                      <a
-                        href={`tel:${fu.leadPhone}`}
-                        className="p-2 rounded-input border border-border/80 hover:border-gold bg-surface text-ink hover:text-gold transition-colors"
-                        title={`Call ${fu.leadPhone}`}
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                      </a>
+                      {/* Direct Phone Link (masked if assigned to another sales rep) */}
+                      {(() => {
+                        const vp = getVisiblePhone(
+                          { phone: fu.leadPhone, assignedTo: fu.lead?.assignedTo || fu.assignedTo, source: fu.lead?.source },
+                          currentUser,
+                          { isAdmin, isOwner, isManager, canViewOtherNumbers }
+                        );
+                        return !vp.isMasked ? (
+                          <a
+                            href={`tel:${fu.leadPhone}`}
+                            className="p-2 rounded-input border border-border/80 hover:border-gold bg-surface text-ink hover:text-gold transition-colors"
+                            title={`Call ${fu.leadPhone}`}
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                          </a>
+                        ) : (
+                          <span
+                            className="px-2 py-1.5 rounded-input border border-border/60 bg-surface-subtle text-muted-text font-mono text-[10px]"
+                            title="Full phone restricted to assigned member"
+                          >
+                            {vp.displayPhone}
+                          </span>
+                        );
+                      })()}
 
                       {/* Snooze Presets */}
                       <Button

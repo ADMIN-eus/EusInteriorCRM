@@ -26,6 +26,11 @@ export function usePermission() {
   // Management & Financial Permissions (Strict: Only Admin/Owner can access Admin Panel & Team User Management)
   const canViewCompanyFinancials =
     perms.canViewFinancials !== undefined ? perms.canViewFinancials : isAdmin;
+  const canViewOtherNumbers =
+    perms.canViewOtherNumbers !== undefined
+      ? perms.canViewOtherNumbers
+      : (isAdmin || isManager);
+  const assignedLeadTypes = Array.isArray(perms.assignedLeadTypes) ? perms.assignedLeadTypes : [];
   const canViewReports =
     perms.canAccessReports !== undefined
       ? perms.canAccessReports
@@ -92,6 +97,8 @@ export function usePermission() {
 
     // Financial & settings permissions
     canViewCompanyFinancials,
+    canViewOtherNumbers,
+    assignedLeadTypes,
     canViewReports: canAccessReportsModule,
     canManageTeam,
     canEditSettings,

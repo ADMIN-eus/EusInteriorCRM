@@ -19,6 +19,7 @@ import { useLeadStore } from '@/store/useLeadStore';
 import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { useAuthStore } from '@/store/useAuthStore';
 
 export function AppLayout() {
   // Automatically logs out user to /login if inactive
@@ -51,12 +52,13 @@ export function AppLayout() {
   const leads = useLeadStore((s) => s.leads);
   const followUps = useFollowUpStore((s) => s.followUps);
   const projects = useProjectStore((s) => s.projects);
+  const currentUser = useAuthStore((s) => s.currentUser);
   const refreshDateNotifications = useNotificationStore((s) => s.refreshDateNotifications);
 
-  // Continuously compute date-wise notifications whenever leads, follow-ups, or projects update
+  // Continuously compute date-wise notifications whenever leads, follow-ups, projects, or user change
   useEffect(() => {
-    refreshDateNotifications({ leads, followUps, projects });
-  }, [leads, followUps, projects, refreshDateNotifications]);
+    refreshDateNotifications({ leads, followUps, projects, viewer: currentUser });
+  }, [leads, followUps, projects, currentUser, refreshDateNotifications]);
 
   // Keep date notifications fresh across midnight date rollover
   useEffect(() => {
@@ -65,6 +67,7 @@ export function AppLayout() {
         leads: useLeadStore.getState().leads,
         followUps: useFollowUpStore.getState().followUps,
         projects: useProjectStore.getState().projects,
+        viewer: useAuthStore.getState().currentUser,
       });
     }, 60000);
     return () => window.clearInterval(timer);

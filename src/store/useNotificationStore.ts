@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { NotificationItem, Lead, FollowUp, Project } from '@/types';
+import { NotificationItem, Lead, FollowUp, Project, User } from '@/types';
 import { SEED_NOTIFICATIONS } from '@/data/seed';
 import { formatISO } from 'date-fns';
 import { generateDateWiseNotifications } from '@/lib/dateNotifications';
@@ -16,6 +16,7 @@ interface NotificationState {
     followUps: FollowUp[];
     projects?: Project[];
     referenceDate?: Date;
+    viewer?: User | null;
   }) => void;
   markAsRead: (id: string) => void;
   markAllAsRead: () => void;
@@ -65,7 +66,7 @@ export const useNotificationStore = create<NotificationState>()(
         });
       },
 
-      refreshDateNotifications: ({ leads, followUps, projects = [], referenceDate }) => {
+      refreshDateNotifications: ({ leads, followUps, projects = [], referenceDate, viewer }) => {
         const state = get();
         const dateItems = generateDateWiseNotifications({
           leads,
@@ -74,6 +75,7 @@ export const useNotificationStore = create<NotificationState>()(
           referenceDate,
           readIds: state.readIds,
           dismissedIds: state.dismissedIds,
+          viewer,
         });
         const merged = mergeNotifications(
           dateItems,
