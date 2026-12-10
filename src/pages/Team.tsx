@@ -7,7 +7,8 @@ import { formatINR } from '@/lib/utils';
 import { useUiStore } from '@/store/useUiStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { User, UserRole, UserPermissions } from '@/types';
+import { User, UserRole, UserPermissions, PhoneVisibilityScope } from '@/types';
+import { resolvePhoneVisibility } from '@/lib/phoneMasking';
 import {
   Users,
   Shield,
@@ -84,6 +85,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canImportData: true,
     canViewFinancials: true,
     canViewOtherNumbers: true,
+    phoneVisibility: 'all',
     assignedLeadTypes: [],
     canAccessDashboard: true,
     canAccessProjects: true,
@@ -105,6 +107,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canImportData: true,
     canViewFinancials: true,
     canViewOtherNumbers: true,
+    phoneVisibility: 'all',
     assignedLeadTypes: [],
     canAccessDashboard: true,
     canAccessProjects: true,
@@ -126,6 +129,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canImportData: false,
     canViewFinancials: true,
     canViewOtherNumbers: true,
+    phoneVisibility: 'all',
     assignedLeadTypes: [],
     canAccessDashboard: true,
     canAccessProjects: true,
@@ -147,6 +151,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canImportData: false,
     canViewFinancials: false,
     canViewOtherNumbers: false, // Other sales members' lead phone numbers are masked (+91 ••••••XXXX)
+    phoneVisibility: 'assigned_only',
     assignedLeadTypes: [],
     canAccessDashboard: false,
     canAccessProjects: false,
@@ -168,6 +173,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canImportData: false,
     canViewFinancials: false,
     canViewOtherNumbers: false,
+    phoneVisibility: 'assigned_only',
     assignedLeadTypes: [],
     canAccessDashboard: false,
     canAccessProjects: true,
@@ -176,6 +182,91 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
     canAccessReports: false,
   },
 };
+
+const PHONE_VISIBILITY_META: ReadonlyArray<{
+  value: PhoneVisibilityScope;
+  label: string;
+  shortLabel: string;
+  hint: string;
+}> = [
+  {
+    value: 'all',
+    label: 'All Numbers',
+    shortLabel: 'All #s',
+    hint: 'Sees full +91 mobile numbers across every lead',
+  },
+  {
+    value: 'assigned_only',
+    label: 'Assigned Only',
+    shortLabel: 'Assigned',
+    hint: 'Full numbers for assigned leads only; others masked',
+  },
+  {
+    value: 'none',
+    label: 'Hide All',
+    shortLabel: 'Hidden',
+    hint: 'All lead numbers masked (+91 ••••••XXXX); Call/WA locked',
+  },
+];
+
+function PhoneVisibilitySelector({
+  value,
+  disabled,
+  compact,
+  onChange,
+}: {
+  value: PhoneVisibilityScope;
+  disabled?: boolean;
+  compact?: boolean;
+  onChange: (next: PhoneVisibilityScope) => void;
+}) {
+  if (disabled) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+        <Unlock className="w-3 h-3" />
+        Admin (Always Full #s)
+      </span>
+    );
+  }
+
+  return (
+    <div className="inline-flex items-center rounded-lg border border-border bg-surface p-0.5 gap-0.5">
+      {PHONE_VISIBILITY_META.map((opt) => {
+        const active = value === opt.value;
+        const activeClass =
+          opt.value === 'all'
+            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40 font-semibold'
+            : opt.value === 'assigned_only'
+              ? 'bg-amber-500/15 text-amber-400 border-amber-500/40 font-semibold'
+              : 'bg-status-rust/15 text-status-rust border-status-rust/40 font-semibold';
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            title={opt.hint}
+            onClick={() => onChange(opt.value)}
+            className={`inline-flex items-center gap-1 rounded-md border transition-colors whitespace-nowrap ${
+              compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
+            } ${
+              active
+                ? activeClass
+                : 'border-transparent text-muted-text hover:text-ink hover:bg-surface-subtle'
+            }`}
+          >
+            {opt.value === 'all' ? (
+              <Eye className="w-3 h-3" />
+            ) : opt.value === 'assigned_only' ? (
+              <UserCheck className="w-3 h-3" />
+            ) : (
+              <EyeOff className="w-3 h-3" />
+            )}
+            <span>{compact ? opt.shortLabel : opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function Team() {
   const {
@@ -258,6 +349,7 @@ export function Team() {
     setEditPermissions({
       ...base,
       ...(user.permissions || {}),
+      phoneVisibility: resolvePhoneVisibility(user),
     });
   };
 
@@ -621,6 +713,91 @@ export function Team() {
         </div>
       </div>
 
+      {/* 2c. Admin Mobile Number Visibility Control Matrix */}
+      <div className="card-luxe p-4 sm:p-5 border border-emerald-500/25 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="font-serif font-bold text-base text-ink flex items-center gap-2">
+              <Phone className="w-4 h-4 text-emerald-400" />
+              <span>Lead Mobile Number Access Manager (Admin Control)</span>
+            </h3>
+            <p className="text-xs text-muted-text">
+              Choose who can see full client mobile numbers across the CRM: <strong>All #s</strong> (full visibility), <strong>Assigned</strong> (own leads &amp; assigned Lead Types only), or <strong>Hidden</strong> (all numbers masked as <code>+91 ••••••XXXX</code>).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono shrink-0">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              {users.filter((u) => resolvePhoneVisibility(u) === 'all').length} Full
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+              {users.filter((u) => resolvePhoneVisibility(u) === 'assigned_only').length} Assigned
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-status-rust/15 text-status-rust border border-status-rust/30">
+              {users.filter((u) => resolvePhoneVisibility(u) === 'none').length} Hidden
+            </span>
+          </div>
+        </div>
+
+        <div className="divide-y divide-border/60 rounded-xl border border-border bg-surface-subtle/50 overflow-hidden">
+          {users.map((member) => {
+            const memberPhoneScope = resolvePhoneVisibility(member);
+            const isProtectedAdmin = member.role === 'admin' || member.role === 'owner';
+            return (
+              <div
+                key={`phone-access-${member.id}`}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 hover:bg-surface/60 transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-gold/25 to-bronze/15 border border-gold/40 flex items-center justify-center text-xs font-serif font-bold text-ink shrink-0">
+                    {member.avatar || member.name.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-semibold text-ink truncate">{member.name}</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-surface border border-border text-muted-text uppercase font-mono">
+                        {member.role.replace('_', ' ')}
+                      </span>
+                      {member.status === 'inactive' && (
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-status-rust/15 text-status-rust font-mono">
+                          Suspended
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted-text truncate">
+                      {member.title}
+                      {Array.isArray(member.permissions?.assignedLeadTypes) &&
+                        member.permissions.assignedLeadTypes.length > 0 &&
+                        ` · Types: ${member.permissions.assignedLeadTypes.join(', ')}`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end shrink-0">
+                  <PhoneVisibilitySelector
+                    value={memberPhoneScope}
+                    disabled={isProtectedAdmin}
+                    compact
+                    onChange={(nextScope) => {
+                      updateUserPermissions(member.id, {
+                        phoneVisibility: nextScope,
+                        canViewOtherNumbers: nextScope === 'all',
+                      });
+                      const desc =
+                        nextScope === 'all'
+                          ? `${member.name} can now view full mobile numbers for all leads.`
+                          : nextScope === 'assigned_only'
+                            ? `${member.name} can view full mobile numbers for assigned leads & Lead Types only.`
+                            : `All lead mobile numbers are now masked (+91 ••••••XXXX) for ${member.name}.`;
+                      toast.success(`Mobile Number Access Updated`, { description: desc });
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* 3. Search and Role Filter Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
@@ -864,17 +1041,26 @@ export function Team() {
                       </span>
                     )}
 
-                    <span
-                      className={`text-[9px] px-1.5 py-0.5 rounded border font-mono ${
-                        perms.canViewOtherNumbers || member.role === 'admin' || member.role === 'owner' || member.role === 'manager'
-                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                          : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                      }`}
-                    >
-                      {perms.canViewOtherNumbers || member.role === 'admin' || member.role === 'owner' || member.role === 'manager'
-                        ? '🔓 Full # Access'
-                        : '🔒 Other # Masked'}
-                    </span>
+                    {(() => {
+                      const scope = resolvePhoneVisibility(member);
+                      return (
+                        <span
+                          className={`text-[9px] px-1.5 py-0.5 rounded border font-mono ${
+                            scope === 'all'
+                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                              : scope === 'assigned_only'
+                                ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                                : 'bg-status-rust/10 text-status-rust border-status-rust/30'
+                          }`}
+                        >
+                          {scope === 'all'
+                            ? '🔓 All Mobile #s'
+                            : scope === 'assigned_only'
+                              ? '👤 Assigned #s Only'
+                              : '🔒 All #s Hidden'}
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   {Array.isArray(perms.assignedLeadTypes) && perms.assignedLeadTypes.length > 0 && (
@@ -1216,6 +1402,24 @@ export function Team() {
                     />
                     <span>Can Export Data to CSV/Excel</span>
                   </label>
+
+                  <div className="sm:col-span-2 pt-2 border-t border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="font-medium text-ink flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-gold" />
+                      Lead Mobile Number Visibility:
+                    </span>
+                    <PhoneVisibilitySelector
+                      value={formPermissions.phoneVisibility || (formPermissions.canViewOtherNumbers ? 'all' : 'assigned_only')}
+                      disabled={formRole === 'admin' || formRole === 'owner'}
+                      onChange={(nextScope) =>
+                        setFormPermissions({
+                          ...formPermissions,
+                          phoneVisibility: nextScope,
+                          canViewOtherNumbers: nextScope === 'all',
+                        })
+                      }
+                    />
+                  </div>
                 </div>
 
                 {/* Module Access Privileges */}
@@ -1673,20 +1877,28 @@ export function Team() {
                     <span>Can View Studio Revenue & P&L</span>
                   </label>
 
-                  <label className="flex items-center gap-2 cursor-pointer sm:col-span-2">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(editPermissions.canViewOtherNumbers)}
-                      onChange={(e) =>
+                  <div className="sm:col-span-2 pt-2 border-t border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <span className="font-medium text-ink flex items-center gap-1.5">
+                        <Phone className="w-3.5 h-3.5 text-gold" />
+                        Lead Mobile Number Visibility:
+                      </span>
+                      <p className="text-[10px] text-muted-text">
+                        Control whether {managingMember.name} can see all numbers, only assigned leads&apos; numbers, or no numbers at all.
+                      </p>
+                    </div>
+                    <PhoneVisibilitySelector
+                      value={editPermissions.phoneVisibility || (editPermissions.canViewOtherNumbers ? 'all' : 'assigned_only')}
+                      disabled={editRole === 'admin' || editRole === 'owner'}
+                      onChange={(nextScope) =>
                         setEditPermissions({
                           ...editPermissions,
-                          canViewOtherNumbers: e.target.checked,
+                          phoneVisibility: nextScope,
+                          canViewOtherNumbers: nextScope === 'all',
                         })
                       }
-                      className="rounded border-border text-gold focus:ring-gold"
                     />
-                    <span>Can View Full Phone Numbers of Other Sales Members&apos; Leads</span>
-                  </label>
+                  </div>
                 </div>
 
                 {/* Assigned Lead Types Selector (Meta Ads, BuyOut, Google Ads, etc.) */}

@@ -1,5 +1,7 @@
 export type UserRole = 'owner' | 'admin' | 'manager' | 'sales_executive' | 'designer';
 
+export type PhoneVisibilityScope = 'all' | 'assigned_only' | 'none';
+
 export interface UserPermissions {
   canViewAllLeads: boolean;
   canCreateLeads: boolean;
@@ -14,6 +16,7 @@ export interface UserPermissions {
   canImportData?: boolean;
   canViewFinancials: boolean;
   canViewOtherNumbers?: boolean;
+  phoneVisibility?: PhoneVisibilityScope;
   assignedLeadTypes?: string[];
   canAccessDashboard?: boolean;
   canAccessProjects?: boolean;

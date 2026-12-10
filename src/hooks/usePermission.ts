@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/store/useAuthStore';
+import { resolvePhoneVisibility } from '@/lib/phoneMasking';
 import { UserRole } from '@/types';
 
 export function usePermission() {
@@ -26,10 +27,9 @@ export function usePermission() {
   // Management & Financial Permissions (Strict: Only Admin/Owner can access Admin Panel & Team User Management)
   const canViewCompanyFinancials =
     perms.canViewFinancials !== undefined ? perms.canViewFinancials : isAdmin;
-  const canViewOtherNumbers =
-    perms.canViewOtherNumbers !== undefined
-      ? perms.canViewOtherNumbers
-      : (isAdmin || isManager);
+  const phoneVisibility = resolvePhoneVisibility(currentUser);
+  const canViewPhoneNumbers = phoneVisibility !== 'none';
+  const canViewOtherNumbers = phoneVisibility === 'all';
   const assignedLeadTypes = Array.isArray(perms.assignedLeadTypes) ? perms.assignedLeadTypes : [];
   const canViewReports =
     perms.canAccessReports !== undefined
@@ -97,6 +97,8 @@ export function usePermission() {
 
     // Financial & settings permissions
     canViewCompanyFinancials,
+    phoneVisibility,
+    canViewPhoneNumbers,
     canViewOtherNumbers,
     assignedLeadTypes,
     canViewReports: canAccessReportsModule,

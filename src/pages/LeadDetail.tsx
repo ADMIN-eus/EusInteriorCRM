@@ -82,7 +82,7 @@ export function LeadDetail() {
   const { followUps, addFollowUp, completeFollowUp } = useFollowUpStore();
   const { quotations } = useQuotationStore();
   const { projects } = useProjectStore();
-  const { isAdmin, isOwner, isManager, canDeleteLead, canReassignLead, canViewOtherNumbers } = usePermission();
+  const { isAdmin, isOwner, canDeleteLead, canReassignLead, phoneVisibility, canViewOtherNumbers } = usePermission();
   const currency = useUiStore((s) => s.currency);
 
   const lead = leads.find((l) => l.id === id);
@@ -172,7 +172,7 @@ export function LeadDetail() {
   const visiblePhone = getVisiblePhone(lead, currentUser, {
     isAdmin,
     isOwner,
-    isManager,
+    phoneVisibility,
     canViewOtherNumbers,
   });
   const leadScore = calculateLeadScore(lead);

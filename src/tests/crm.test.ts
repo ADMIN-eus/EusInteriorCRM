@@ -1728,6 +1728,87 @@ describe('Phone Privacy, Workspace Views & Core Pipeline', () => {
     const leadsAfter = useLeadStore.getState().leads;
     expect(leadsAfter.every((l) => l.assignedTo === 'usr-new')).toBe(true);
   });
+
+  test('Admin 3-tier phoneVisibility (all / assigned_only / none) overrides role defaults and blocks own leads when set to none', async () => {
+    const { resolvePhoneVisibility, canSeeFullPhone, getVisiblePhone } = await import('@/lib/phoneMasking');
+    const { evaluateSmartLeadSearch } = await import('@/lib/smartLeadSearch');
+    const { useAuthStore } = await import('@/store/useAuthStore');
+
+    const ownLead = {
+      id: 'lead-own-1',
+      leadNumber: 'EUS-2026-5001',
+      name: 'Owned Lead',
+      phone: '+91 9822001122',
+      source: 'Meta Ads' as const,
+      propertyType: '2 BHK' as const,
+      location: 'Pune',
+      estimatedBudget: 650000,
+      stage: 'new_lead' as const,
+      status: 'active' as const,
+      assignedTo: 'usr-restricted-mgr',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      tags: [],
+    };
+    const otherLead = {
+      ...ownLead,
+      id: 'lead-other-1',
+      phone: '+91 9833004455',
+      assignedTo: 'usr-someone-else',
+    };
+
+    const restrictedManager = {
+      id: 'usr-restricted-mgr',
+      name: 'Manager Restricted',
+      email: 'mgr@eus.in',
+      role: 'manager' as const,
+      avatarInitials: 'MR',
+      isActive: true,
+      permissions: { phoneVisibility: 'assigned_only' as const, canViewOtherNumbers: false },
+    };
+
+    expect(resolvePhoneVisibility(restrictedManager)).toBe('assigned_only');
+    expect(canSeeFullPhone(ownLead, restrictedManager)).toBe(true);
+    expect(canSeeFullPhone(otherLead, restrictedManager)).toBe(false);
+
+    const hiddenAllUser = {
+      ...restrictedManager,
+      id: 'usr-hidden-all',
+      role: 'sales_executive' as const,
+      permissions: { phoneVisibility: 'none' as const, canViewOtherNumbers: false, assignedLeadTypes: ['Meta Ads'] },
+    };
+    const hiddenOwnLead = { ...ownLead, assignedTo: 'usr-hidden-all' };
+
+    expect(resolvePhoneVisibility(hiddenAllUser)).toBe('none');
+    expect(canSeeFullPhone(hiddenOwnLead, hiddenAllUser)).toBe(false);
+    expect(getVisiblePhone(hiddenOwnLead, hiddenAllUser).displayPhone).toBe('+91 ••••••1122');
+    expect(getVisiblePhone(hiddenOwnLead, hiddenAllUser).isMasked).toBe(true);
+
+    // Search-by-digits must also fail when phoneVisibility is 'none'
+    expect(
+      evaluateSmartLeadSearch(hiddenOwnLead as any, '982200', undefined, { viewer: hiddenAllUser }).matched
+    ).toBe(false);
+
+    // Verify Admin updateUserPermissions persists phoneVisibility on store user
+    const target = useAuthStore.getState().users.find((u) => u.role === 'sales_executive');
+    expect(target).toBeTruthy();
+    if (target) {
+      useAuthStore.getState().updateUserPermissions(target.id, {
+        phoneVisibility: 'none',
+        canViewOtherNumbers: false,
+      });
+      const updated = useAuthStore.getState().users.find((u) => u.id === target.id);
+      expect(resolvePhoneVisibility(updated)).toBe('none');
+
+      // Restore to assigned_only
+      useAuthStore.getState().updateUserPermissions(target.id, {
+        phoneVisibility: 'assigned_only',
+        canViewOtherNumbers: false,
+      });
+      const restored = useAuthStore.getState().users.find((u) => u.id === target.id);
+      expect(resolvePhoneVisibility(restored)).toBe('assigned_only');
+    }
+  });
 });
 
 

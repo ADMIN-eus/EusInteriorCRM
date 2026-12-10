@@ -58,7 +58,7 @@ export function FollowUps() {
   const { leads } = useLeadStore();
   const { currentUser } = useAuthStore();
   const { currency, setGoogleSheetModalOpen } = useUiStore();
-  const { isAdmin, isOwner, isManager, canViewAllLeads, canViewOtherNumbers } = usePermission();
+  const { isAdmin, isOwner, canViewAllLeads, phoneVisibility, canViewOtherNumbers } = usePermission();
   const navigate = useNavigate();
 
   // State
@@ -595,7 +595,7 @@ export function FollowUps() {
                         const vp = getVisiblePhone(
                           { phone: fu.leadPhone, assignedTo: fu.lead?.assignedTo || fu.assignedTo, source: fu.lead?.source },
                           currentUser,
-                          { isAdmin, isOwner, isManager, canViewOtherNumbers }
+                          { isAdmin, isOwner, phoneVisibility, canViewOtherNumbers }
                         );
                         return !vp.isMasked ? (
                           <a

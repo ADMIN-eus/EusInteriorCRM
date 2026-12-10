@@ -16,7 +16,7 @@ interface WhatsAppModalProps {
 
 export function WhatsAppModal({ lead, isOpen, onClose }: WhatsAppModalProps) {
   const { currentUser } = useAuthStore();
-  const { isAdmin, isOwner, isManager, canViewOtherNumbers } = usePermission();
+  const { isAdmin, isOwner, phoneVisibility, canViewOtherNumbers } = usePermission();
   const { addActivity, updateLead } = useLeadStore();
 
   const [customMessage, setCustomMessage] = useState('');
@@ -24,7 +24,7 @@ export function WhatsAppModal({ lead, isOpen, onClose }: WhatsAppModalProps) {
 
   if (!isOpen || !lead) return null;
 
-  const { isMasked } = getVisiblePhone(lead, currentUser, { isAdmin, isOwner, isManager, canViewOtherNumbers });
+  const { isMasked } = getVisiblePhone(lead, currentUser, { isAdmin, isOwner, phoneVisibility, canViewOtherNumbers });
 
   const templates = [
     {

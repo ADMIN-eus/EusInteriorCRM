@@ -50,7 +50,7 @@ export function FollowUpDetailModal({
   const { completeFollowUp, rescheduleFollowUp, addFollowUp } = useFollowUpStore();
   const { leads, getActivitiesForLead, addActivity, updateLead, changeLeadStage } = useLeadStore();
   const { currentUser, users } = useAuthStore();
-  const { isAdmin, isOwner, isManager, canViewOtherNumbers } = usePermission();
+  const { isAdmin, isOwner, phoneVisibility, canViewOtherNumbers } = usePermission();
   const { currency } = useUiStore();
 
   const [outcomeNote, setOutcomeNote] = useState('');
@@ -69,7 +69,7 @@ export function FollowUpDetailModal({
   const lead = leads.find((l) => l.id === followUp.leadId);
   const activities = lead ? getActivitiesForLead(lead.id) : [];
   const visibleLeadPhone = lead
-    ? getVisiblePhone(lead, currentUser, { isAdmin, isOwner, isManager, canViewOtherNumbers })
+    ? getVisiblePhone(lead, currentUser, { isAdmin, isOwner, phoneVisibility, canViewOtherNumbers })
     : { displayPhone: '', isMasked: true, fullPhone: null };
 
   const isOverdue =

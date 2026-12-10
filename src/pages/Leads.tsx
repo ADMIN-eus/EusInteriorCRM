@@ -6,7 +6,7 @@ import { useQuotationStore } from '@/store/useQuotationStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUiStore, CurrencyCode } from '@/store/useUiStore';
 import { usePermission } from '@/hooks/usePermission';
-import { Lead, StageId, LeadTemperature, LeadSource, User } from '@/types';
+import { Lead, StageId, LeadTemperature, LeadSource, User, PhoneVisibilityScope } from '@/types';
 import {
   STAGES,
   CORE_PIPELINE_COLUMNS,
@@ -78,8 +78,8 @@ interface LeadTableRowProps {
   isSelected: boolean;
   assignee?: User;
   currentUser: User;
+  phoneVisibility: PhoneVisibilityScope;
   canViewOtherNumbers: boolean;
-  isAdminOrManager: boolean;
   canDeleteLead: boolean;
   currency: CurrencyCode;
   isMenuOpen: boolean;
@@ -96,8 +96,8 @@ const LeadTableRow = React.memo(function LeadTableRow({
   isSelected,
   assignee,
   currentUser,
+  phoneVisibility,
   canViewOtherNumbers,
-  isAdminOrManager,
   canDeleteLead,
   currency,
   isMenuOpen,
@@ -113,8 +113,8 @@ const LeadTableRow = React.memo(function LeadTableRow({
   const visiblePhone = getVisiblePhone(lead, currentUser, {
     isAdmin: currentUser.role === 'admin' || currentUser.role === 'owner',
     isOwner: currentUser.role === 'owner',
-    isManager: currentUser.role === 'manager',
-    canViewOtherNumbers: canViewOtherNumbers || isAdminOrManager,
+    phoneVisibility,
+    canViewOtherNumbers,
   });
 
   return (
@@ -316,8 +316,8 @@ const LeadMobileCard = React.memo(function LeadMobileCard({
   isSelected,
   assignee,
   currentUser,
+  phoneVisibility,
   canViewOtherNumbers,
-  isAdminOrManager,
   currency,
   onNavigate,
   onOpenWhatsApp,
@@ -326,8 +326,8 @@ const LeadMobileCard = React.memo(function LeadMobileCard({
   isSelected: boolean;
   assignee?: User;
   currentUser: User;
+  phoneVisibility: PhoneVisibilityScope;
   canViewOtherNumbers: boolean;
-  isAdminOrManager: boolean;
   currency: CurrencyCode;
   onNavigate: (id: string) => void;
   onOpenWhatsApp: (lead: Lead) => void;
@@ -336,8 +336,8 @@ const LeadMobileCard = React.memo(function LeadMobileCard({
   const visiblePhone = getVisiblePhone(lead, currentUser, {
     isAdmin: currentUser.role === 'admin' || currentUser.role === 'owner',
     isOwner: currentUser.role === 'owner',
-    isManager: currentUser.role === 'manager',
-    canViewOtherNumbers: canViewOtherNumbers || isAdminOrManager,
+    phoneVisibility,
+    canViewOtherNumbers,
   });
 
   return (
@@ -448,6 +448,7 @@ export function Leads() {
     isOwner,
     isManager,
     canViewAllLeads,
+    phoneVisibility,
     canViewOtherNumbers,
     canReassignLead,
     canDeleteLead,
@@ -563,7 +564,7 @@ export function Leads() {
       if (q) {
         const res = evaluateSmartLeadSearch(lead, q, userMap, {
           viewer: currentUser,
-          perms: { isAdmin, isOwner, isManager, canViewOtherNumbers },
+          perms: { isAdmin, isOwner, phoneVisibility, canViewOtherNumbers },
         });
         if (!res.matched) continue;
         searchScore = res.score;
@@ -622,7 +623,7 @@ export function Leads() {
     currentUser,
     isAdmin,
     isOwner,
-    isManager,
+    phoneVisibility,
     canViewOtherNumbers,
     filters.stage,
     filters.source,
@@ -676,20 +677,28 @@ export function Leads() {
       toast.error('Sales executives are not permitted to export lead dossiers.');
       return;
     }
-    const target = selectedLeadIds.length > 0 ? leads.filter((l) => selectedLeadSet.has(l.id)) : filteredLeads;
-    exportLeadsToExcel(target, followUps);
-    toast.success(`Exported ${target.length} leads to Excel (.xlsx).`);
-  }, [canExportData, selectedLeadIds.length, selectedLeadSet, leads, filteredLeads, followUps]);
+    const rawTarget = selectedLeadIds.length > 0 ? leads.filter((l) => selectedLeadSet.has(l.id)) : filteredLeads;
+    const sanitizedTarget = rawTarget.map((l) => {
+      const vp = getVisiblePhone(l, currentUser, { isAdmin, isOwner, phoneVisibility, canViewOtherNumbers });
+      return vp.isMasked ? { ...l, phone: vp.displayPhone, whatsappNumber: vp.displayPhone } : l;
+    });
+    exportLeadsToExcel(sanitizedTarget, followUps);
+    toast.success(`Exported ${sanitizedTarget.length} leads to Excel (.xlsx).`);
+  }, [canExportData, selectedLeadIds.length, selectedLeadSet, leads, filteredLeads, followUps, currentUser, isAdmin, isOwner, phoneVisibility, canViewOtherNumbers]);
 
   const handleExportCSV = useCallback(() => {
     if (!canExportData) {
       toast.error('Sales executives are not permitted to export lead dossiers.');
       return;
     }
-    const target = selectedLeadIds.length > 0 ? leads.filter((l) => selectedLeadSet.has(l.id)) : filteredLeads;
-    exportLeadsToCsv(target, followUps);
-    toast.success(`Exported ${target.length} leads to CSV.`);
-  }, [canExportData, selectedLeadIds.length, selectedLeadSet, leads, filteredLeads, followUps]);
+    const rawTarget = selectedLeadIds.length > 0 ? leads.filter((l) => selectedLeadSet.has(l.id)) : filteredLeads;
+    const sanitizedTarget = rawTarget.map((l) => {
+      const vp = getVisiblePhone(l, currentUser, { isAdmin, isOwner, phoneVisibility, canViewOtherNumbers });
+      return vp.isMasked ? { ...l, phone: vp.displayPhone, whatsappNumber: vp.displayPhone } : l;
+    });
+    exportLeadsToCsv(sanitizedTarget, followUps);
+    toast.success(`Exported ${sanitizedTarget.length} leads to CSV.`);
+  }, [canExportData, selectedLeadIds.length, selectedLeadSet, leads, filteredLeads, followUps, currentUser, isAdmin, isOwner, phoneVisibility, canViewOtherNumbers]);
 
   const handleBulkAssignSelected = () => {
     if (!bulkAssigneeId || selectedLeadIds.length === 0) {
@@ -1127,8 +1136,8 @@ export function Leads() {
                   isSelected={selectedLeadSet.has(lead.id)}
                   assignee={userMap.get(lead.assignedTo)}
                   currentUser={currentUser}
+                  phoneVisibility={phoneVisibility}
                   canViewOtherNumbers={canViewOtherNumbers}
-                  isAdminOrManager={isAdminOrManager}
                   currency={currency}
                   onNavigate={handleNavigateToLead}
                   onOpenWhatsApp={(targetLead) => {
@@ -1198,8 +1207,8 @@ export function Leads() {
                         isSelected={selectedLeadSet.has(lead.id)}
                         assignee={userMap.get(lead.assignedTo)}
                         currentUser={currentUser}
+                        phoneVisibility={phoneVisibility}
                         canViewOtherNumbers={canViewOtherNumbers}
-                        isAdminOrManager={isAdminOrManager}
                         canDeleteLead={canDeleteLead}
                         currency={currency}
                         isMenuOpen={openRowMenuId === lead.id}
@@ -1382,7 +1391,7 @@ export function Leads() {
                         const vp = getVisiblePhone(lead, currentUser, {
                           isAdmin,
                           isOwner,
-                          isManager,
+                          phoneVisibility,
                           canViewOtherNumbers,
                         });
 
