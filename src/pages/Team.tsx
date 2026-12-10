@@ -268,6 +268,45 @@ function PhoneVisibilitySelector({
   );
 }
 
+function MemberAvatar({
+  name,
+  avatar,
+  className = 'w-9 h-9',
+}: {
+  name: string;
+  avatar?: string;
+  className?: string;
+}) {
+  const isImageUrl = Boolean(avatar && /^(https?:\/\/|data:image\/|\/)/i.test(avatar));
+  const initials =
+    avatar && !isImageUrl && avatar.trim().length <= 3
+      ? avatar.trim().toUpperCase()
+      : name
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() || '')
+          .join('') || name.slice(0, 2).toUpperCase();
+
+  if (isImageUrl && avatar) {
+    return (
+      <img
+        src={avatar}
+        alt={name}
+        className={`${className} rounded-full object-cover border border-gold/30 shadow-sm shrink-0`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`${className} rounded-full bg-gradient-to-br from-gold/25 to-bronze/15 border border-gold/40 flex items-center justify-center text-xs font-serif font-bold text-ink shrink-0`}
+    >
+      {initials}
+    </div>
+  );
+}
+
 export function Team() {
   const {
     users,
@@ -747,10 +786,8 @@ export function Team() {
                 key={`phone-access-${member.id}`}
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 hover:bg-surface/60 transition-colors"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-gold/25 to-bronze/15 border border-gold/40 flex items-center justify-center text-xs font-serif font-bold text-ink shrink-0">
-                    {member.avatar || member.name.slice(0, 2).toUpperCase()}
-                  </div>
+                <div className="flex items-center gap-3 min-w-0">
+                  <MemberAvatar name={member.name} avatar={member.avatar} className="w-8 h-8" />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-xs font-semibold text-ink truncate">{member.name}</span>
@@ -876,11 +913,7 @@ export function Team() {
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
                     <div className="relative">
-                      <img
-                        src={member.avatar}
-                        alt={member.name}
-                        className="w-12 h-12 rounded-full object-cover border border-gold/30 shadow-sm"
-                      />
+                      <MemberAvatar name={member.name} avatar={member.avatar} className="w-12 h-12" />
                       <span
                         className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-surface ${isInactive ? 'bg-status-rust' : 'bg-status-sage'
                           }`}
