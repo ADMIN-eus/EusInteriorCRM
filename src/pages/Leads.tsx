@@ -42,14 +42,27 @@ import {
   ChevronRight,
   Users,
   ArrowUpDown,
+  PhoneCall,
+  CalendarCheck,
+  CheckCircle2,
+  MapPin,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CsvImportModal } from '@/components/leads/CsvImportModal';
 import { WhatsAppModal } from '@/components/leads/WhatsAppModal';
+import { QuickFollowUpModal } from '@/components/leads/QuickFollowUpModal';
 import { calculateLeadScore } from '@/lib/leadScoring';
 import { evaluateSmartLeadSearch } from '@/lib/smartLeadSearch';
 import { getLeadSlaInfo, getLeadRottingInfo } from '@/lib/leadSla';
-import { isToday, subDays, startOfMonth, isAfter } from 'date-fns';
+import {
+  LeadConnectAndFollowUpSummary,
+  ConnectFilterState,
+  getLeadConnectAndFollowUpSummary,
+  PUNE_ZONE_OPTIONS,
+  formatPossessionStatusLabel,
+  buildPuneRealScenarioPack,
+} from '@/lib/puneLeadMaster';
+import { formatISO, isToday, subDays, startOfMonth, isAfter } from 'date-fns';
 
 const PAGE_SIZE = 25;
 
@@ -83,10 +96,12 @@ interface LeadTableRowProps {
   canDeleteLead: boolean;
   currency: CurrencyCode;
   isMenuOpen: boolean;
+  connectSummary: LeadConnectAndFollowUpSummary;
   onToggleSelect: (id: string) => void;
   onNavigate: (id: string) => void;
   onToggleMenu: (id: string | null) => void;
   onOpenWhatsApp: (lead: Lead) => void;
+  onQuickFollowUp: (lead: Lead) => void;
   onMoveStage: (lead: Lead) => void;
   onDeleteSingle: (lead: Lead) => void;
 }
@@ -101,15 +116,19 @@ const LeadTableRow = React.memo(function LeadTableRow({
   canDeleteLead,
   currency,
   isMenuOpen,
+  connectSummary,
   onToggleSelect,
   onNavigate,
   onToggleMenu,
   onOpenWhatsApp,
+  onQuickFollowUp,
   onMoveStage,
   onDeleteSingle,
 }: LeadTableRowProps) {
   const score = calculateLeadScore(lead);
   const rottingInfo = getLeadRottingInfo(lead);
+  const slaInfo = getLeadSlaInfo(lead);
+  const possessionLabel = formatPossessionStatusLabel(lead.possessionStatus);
   const visiblePhone = getVisiblePhone(lead, currentUser, {
     isAdmin: currentUser.role === 'admin' || currentUser.role === 'owner',
     isOwner: currentUser.role === 'owner',
@@ -122,7 +141,11 @@ const LeadTableRow = React.memo(function LeadTableRow({
       onClick={() => onNavigate(lead.id)}
       className={cn(
         'hover:bg-surface-subtle/60 transition-colors cursor-pointer group',
-        isSelected && 'bg-gold/5'
+        connectSummary.connectState === 'connected' &&
+          'border-l-4 border-l-emerald-500 bg-emerald-500/[0.045] hover:bg-emerald-500/[0.085]',
+        connectSummary.connectState === 'awaiting' &&
+          'border-l-4 border-l-amber-400/75 bg-amber-500/[0.02]',
+        isSelected && 'bg-gold/10'
       )}
     >
       <td
@@ -141,34 +164,62 @@ const LeadTableRow = React.memo(function LeadTableRow({
         </button>
       </td>
 
-      {/* Client Name + Avatar + Subtext */}
-      <td className="py-3.5 px-3 min-w-[215px]">
-        <div className="flex items-center gap-3">
+      {/* Client Name + Avatar + Connect Status Highlight */}
+      <td className="py-3.5 px-3 min-w-[235px]">
+        <div className="flex items-start gap-3">
           <MonogramAvatar name={lead.name} stageId={lead.stage} size="sm" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-semibold text-[13px] text-ink group-hover:text-gold transition-colors truncate max-w-[165px]">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-semibold text-[13px] text-ink group-hover:text-gold transition-colors truncate max-w-[155px]">
                 {lead.name}
               </span>
               <span className="text-[10px] font-mono text-muted-text shrink-0">
                 {lead.leadCode}
               </span>
+              {connectSummary.connectState === 'connected' ? (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 text-[9.5px] font-mono font-bold shrink-0">
+                  <CheckCircle2 className="w-2.5 h-2.5" />
+                  Connected
+                </span>
+              ) : connectSummary.connectState === 'awaiting' ? (
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full border text-[9.5px] font-mono shrink-0',
+                    slaInfo.isBreached
+                      ? 'bg-rose-500/15 text-rose-400 border-rose-500/40 font-bold'
+                      : 'bg-amber-500/15 text-amber-400 border-amber-500/35'
+                  )}
+                >
+                  {slaInfo.isBreached ? '🚨 Connect Due' : '⚡ Awaiting Call'}
+                </span>
+              ) : null}
             </div>
-            <p className="text-[11px] text-muted-text truncate max-w-[200px]">
-              {lead.email || `${lead.locality}, ${lead.city}`}
+            <p className="text-[11px] text-muted-text truncate max-w-[240px]">
+              {connectSummary.lastOutcomeLabel && connectSummary.hasStartedConnect
+                ? connectSummary.lastOutcomeLabel
+                : lead.builderSocietyName
+                  ? `${lead.builderSocietyName} · ${lead.locality}`
+                  : lead.email || `${lead.locality}, ${lead.city}`}
             </p>
           </div>
         </div>
       </td>
 
-      {/* Property & Valuation */}
-      <td className="py-3.5 px-3 min-w-[175px]">
-        <div className="flex items-center gap-1.5">
+      {/* Property, Pune Society & Valuation */}
+      <td className="py-3.5 px-3 min-w-[185px]">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <span className="text-xs font-medium text-ink">{lead.propertyType}</span>
           <span className="text-[10px] font-mono text-muted-text">• {lead.carpetArea} sq ft</span>
+          {possessionLabel && (
+            <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-surface-subtle border border-border text-muted-text font-mono">
+              {possessionLabel}
+            </span>
+          )}
         </div>
-        <p className="text-[11px] text-muted-text truncate max-w-[180px]">
-          {lead.locality} • <strong className="text-gold">{formatCurrency(lead.budget, true, currency)}</strong>
+        <p className="text-[11px] text-muted-text truncate max-w-[205px]">
+          <MapPin className="w-3 h-3 inline text-gold mr-0.5" />
+          {lead.builderSocietyName ? `${lead.builderSocietyName} • ` : `${lead.locality} • `}
+          <strong className="text-gold">{formatCurrency(lead.budget, true, currency)}</strong>
         </p>
       </td>
 
@@ -222,6 +273,44 @@ const LeadTableRow = React.memo(function LeadTableRow({
         </div>
       </td>
 
+      {/* Follow-Up Tracker Cell (1-click log / schedule) */}
+      <td
+        className="py-3.5 px-3 whitespace-nowrap"
+        onClick={(e) => {
+          e.stopPropagation();
+          onQuickFollowUp(lead);
+        }}
+      >
+        <div className="flex flex-col items-start gap-0.5">
+          <button
+            type="button"
+            className={cn(
+              'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-mono border transition-all hover:scale-[1.02]',
+              connectSummary.followupStatus === 'overdue'
+                ? 'bg-rose-500/15 text-rose-400 border-rose-500/40 font-bold'
+                : connectSummary.followupStatus === 'due_today'
+                  ? 'bg-amber-500/15 text-amber-400 border-amber-500/40 font-bold'
+                  : connectSummary.followupStatus === 'upcoming'
+                    ? 'bg-sky-500/15 text-sky-400 border-sky-500/35'
+                    : 'bg-surface-subtle text-muted-text border-border hover:border-gold hover:text-ink'
+            )}
+            title="Click to log call or schedule follow-up"
+          >
+            <CalendarCheck className="w-3 h-3 shrink-0" />
+            <span>
+              {connectSummary.followupStatus === 'none'
+                ? '+ Schedule'
+                : connectSummary.followupLabel}
+            </span>
+          </button>
+          {connectSummary.completedCount > 0 && (
+            <span className="text-[9.5px] font-mono text-emerald-400 pl-1">
+              ✓ {connectSummary.completedCount} follow-up{connectSummary.completedCount === 1 ? '' : 's'} done
+            </span>
+          )}
+        </div>
+      </td>
+
       {/* Lead Score */}
       <td className="py-3.5 px-3 whitespace-nowrap text-center">
         <span className="font-mono font-bold text-xs text-ink">{score.totalScore}</span>
@@ -244,22 +333,49 @@ const LeadTableRow = React.memo(function LeadTableRow({
         </div>
       </td>
 
-      {/* Actions ... */}
+      {/* Actions: Quick Connect / Follow-up + Row Menu */}
       <td
         className="py-3.5 px-4 text-right whitespace-nowrap relative"
         onClick={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={() => onToggleMenu(isMenuOpen ? null : lead.id)}
-          className="p-1.5 rounded-lg text-muted-text hover:text-ink hover:bg-surface-subtle transition-colors"
-          aria-label="Row actions"
-        >
-          <MoreHorizontal className="w-4 h-4" />
-        </button>
+        <div className="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onQuickFollowUp(lead)}
+            className={cn(
+              'px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors inline-flex items-center gap-1',
+              connectSummary.hasStartedConnect
+                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
+                : 'border-gold/50 bg-gold/15 text-gold hover:bg-gold/25 font-semibold'
+            )}
+            title={connectSummary.hasStartedConnect ? 'Log Follow-Up' : 'Start Connect & Log Call'}
+          >
+            <PhoneCall className="w-3 h-3" />
+            <span>{connectSummary.hasStartedConnect ? 'Follow-Up' : 'Connect'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onToggleMenu(isMenuOpen ? null : lead.id)}
+            className="p-1.5 rounded-lg text-muted-text hover:text-ink hover:bg-surface-subtle transition-colors"
+            aria-label="Row actions"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+        </div>
 
         {isMenuOpen && (
-          <div className="absolute right-6 top-10 z-30 w-44 rounded-xl border border-border bg-surface shadow-elevated py-1.5 text-left text-xs animate-in fade-in zoom-in-95">
+          <div className="absolute right-6 top-10 z-30 w-48 rounded-xl border border-border bg-surface shadow-elevated py-1.5 text-left text-xs animate-in fade-in zoom-in-95">
+            <button
+              type="button"
+              onClick={() => {
+                onToggleMenu(null);
+                onQuickFollowUp(lead);
+              }}
+              className="w-full px-3 py-1.5 hover:bg-surface-subtle text-emerald-400 flex items-center gap-2 font-medium"
+            >
+              <span>Log Call / Follow-Up</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -319,8 +435,10 @@ const LeadMobileCard = React.memo(function LeadMobileCard({
   phoneVisibility,
   canViewOtherNumbers,
   currency,
+  connectSummary,
   onNavigate,
   onOpenWhatsApp,
+  onQuickFollowUp,
 }: {
   lead: Lead;
   isSelected: boolean;
@@ -329,8 +447,10 @@ const LeadMobileCard = React.memo(function LeadMobileCard({
   phoneVisibility: PhoneVisibilityScope;
   canViewOtherNumbers: boolean;
   currency: CurrencyCode;
+  connectSummary: LeadConnectAndFollowUpSummary;
   onNavigate: (id: string) => void;
   onOpenWhatsApp: (lead: Lead) => void;
+  onQuickFollowUp: (lead: Lead) => void;
 }) {
   const score = calculateLeadScore(lead);
   const visiblePhone = getVisiblePhone(lead, currentUser, {
@@ -345,6 +465,10 @@ const LeadMobileCard = React.memo(function LeadMobileCard({
       onClick={() => onNavigate(lead.id)}
       className={cn(
         'p-3.5 rounded-xl border border-border bg-surface transition-all active:scale-[0.99] space-y-2.5 cursor-pointer shadow-xs',
+        connectSummary.connectState === 'connected' &&
+          'border-l-4 border-l-emerald-500 bg-emerald-500/[0.04]',
+        connectSummary.connectState === 'awaiting' &&
+          'border-l-4 border-l-amber-400/75',
         isSelected && 'border-gold/60 bg-gold/5'
       )}
     >
@@ -352,17 +476,38 @@ const LeadMobileCard = React.memo(function LeadMobileCard({
         <div className="flex items-center gap-2.5 min-w-0">
           <MonogramAvatar name={lead.name} stageId={lead.stage} size="sm" />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-semibold text-sm text-ink truncate">{lead.name}</span>
               <span className="text-[10px] font-mono text-muted-text">{lead.leadCode}</span>
+              {connectSummary.connectState === 'connected' && (
+                <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 text-[9.5px] font-mono font-bold">
+                  ✓ Connected
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-muted-text truncate">
-              {lead.propertyType} • {lead.carpetArea} sq ft • {lead.locality}
+              {lead.propertyType} • {lead.carpetArea} sq ft • {lead.builderSocietyName || lead.locality}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickFollowUp(lead);
+            }}
+            className={cn(
+              'px-2 py-1.5 rounded-lg border text-[10.5px] font-mono font-semibold min-h-[36px] flex items-center gap-1',
+              connectSummary.hasStartedConnect
+                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400'
+                : 'border-gold/40 bg-gold/15 text-gold'
+            )}
+          >
+            <PhoneCall className="w-3 h-3" />
+            <span>{connectSummary.hasStartedConnect ? 'Follow-Up' : 'Connect'}</span>
+          </button>
           {!visiblePhone.isMasked ? (
             <>
               <a
@@ -404,6 +549,22 @@ const LeadMobileCard = React.memo(function LeadMobileCard({
             {lead.source}
           </span>
           <StageBadge stageId={lead.stage} size="sm" />
+          <span
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickFollowUp(lead);
+            }}
+            className={cn(
+              'px-2 py-0.5 rounded-full text-[10px] font-mono border',
+              connectSummary.followupStatus === 'overdue'
+                ? 'bg-rose-500/15 text-rose-400 border-rose-500/40 font-bold'
+                : connectSummary.followupStatus === 'due_today'
+                  ? 'bg-amber-500/15 text-amber-400 border-amber-500/40 font-bold'
+                  : 'bg-surface-subtle text-muted-text border-border'
+            )}
+          >
+            {connectSummary.followupLabel}
+          </span>
         </div>
         <div className="text-right shrink-0">
           <span className="font-bold text-gold tabular-nums text-xs block">
@@ -435,12 +596,13 @@ export function Leads() {
     filters,
     setFilters,
     resetFilters,
+    addLead,
     deleteLead,
     deleteLeads,
     bulkAssignLeads,
     clearAllLeads,
   } = useLeadStore();
-  const { followUps } = useFollowUpStore();
+  const { followUps, addFollowUp } = useFollowUpStore();
   const { quotations } = useQuotationStore();
   const { currentUser, users } = useAuthStore();
   const {
@@ -466,6 +628,8 @@ export function Leads() {
 
   // Workspace Separation Tabs: All, Ongoing, Site Visits, BOQ Sent, Booked, Lost
   const [workspaceTab, setWorkspaceTab] = useState<LeadWorkspaceTab>('all');
+  const [connectFilter, setConnectFilter] = useState<ConnectFilterState>('all');
+  const [puneZoneFilter, setPuneZoneFilter] = useState<string>('all');
   const [dateFilter, setDateFilter] = useState<DatePresetFilter>('all');
   const [searchQuery, setSearchQuery] = useState(filters.search);
   const deferredSearch = useDeferredValue(searchQuery);
@@ -485,6 +649,7 @@ export function Leads() {
   const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
   const [stageModalLead, setStageModalLead] = useState<Lead | null>(null);
   const [stageModalTarget, setStageModalTarget] = useState<StageId | null>(null);
+  const [quickFollowUpLead, setQuickFollowUpLead] = useState<Lead | null>(null);
 
   const [isCsvImportOpen, setIsCsvImportOpen] = useState(false);
   const [whatsAppLead, setWhatsAppLead] = useState<Lead | null>(null);
@@ -530,6 +695,55 @@ export function Leads() {
     return canViewAllLeads ? leads : leads.filter((l) => l.assignedTo === currentUser.id);
   }, [leads, canViewAllLeads, currentUser.id]);
 
+  const todayIso = useMemo(() => formatISO(new Date(), { representation: 'date' }), []);
+
+  const followUpsByLeadId = useMemo(() => {
+    const map = new Map<string, typeof followUps>();
+    for (const fu of followUps) {
+      const list = map.get(fu.leadId);
+      if (list) list.push(fu);
+      else map.set(fu.leadId, [fu]);
+    }
+    return map;
+  }, [followUps]);
+
+  const connectSummaryByLeadId = useMemo(() => {
+    const map = new Map<string, LeadConnectAndFollowUpSummary>();
+    for (const lead of visibleLeads) {
+      map.set(lead.id, getLeadConnectAndFollowUpSummary(lead, followUpsByLeadId.get(lead.id) || [], todayIso));
+    }
+    return map;
+  }, [visibleLeads, followUpsByLeadId, todayIso]);
+
+  const masterStats = useMemo(() => {
+    let startedConnect = 0;
+    let awaitingConnect = 0;
+    let followUpsDue = 0;
+    let siteVisitsAndBoqCount = 0;
+    let siteVisitsAndBoqValue = 0;
+    for (const lead of visibleLeads) {
+      const s = connectSummaryByLeadId.get(lead.id);
+      if (s?.connectState === 'connected') startedConnect++;
+      if (s?.connectState === 'awaiting') awaitingConnect++;
+      if (s?.followupStatus === 'overdue' || s?.followupStatus === 'due_today') followUpsDue++;
+      if (
+        matchesLeadWorkspaceTab(lead, 'site_visits', quotedLeadIds, siteVisitFollowUpLeadIds) ||
+        matchesLeadWorkspaceTab(lead, 'boq_sent', quotedLeadIds, siteVisitFollowUpLeadIds)
+      ) {
+        siteVisitsAndBoqCount++;
+        siteVisitsAndBoqValue += lead.budget || 0;
+      }
+    }
+    return {
+      total: visibleLeads.length,
+      startedConnect,
+      awaitingConnect,
+      followUpsDue,
+      siteVisitsAndBoqCount,
+      siteVisitsAndBoqValue,
+    };
+  }, [visibleLeads, connectSummaryByLeadId, quotedLeadIds, siteVisitFollowUpLeadIds]);
+
   const tabCounts = useMemo(() => {
     const tabs: LeadWorkspaceTab[] = ['all', 'ongoing', 'site_visits', 'boq_sent', 'booked', 'lost'];
     const map: Record<LeadWorkspaceTab, number> = {
@@ -573,6 +787,16 @@ export function Leads() {
       if (filters.stage !== 'all' && lead.stage !== filters.stage) continue;
       if (filters.source !== 'all' && lead.source !== filters.source) continue;
       if (filters.assignedTo !== 'all' && lead.assignedTo !== filters.assignedTo) continue;
+      if (puneZoneFilter !== 'all' && lead.puneZone !== puneZoneFilter) continue;
+
+      if (connectFilter !== 'all') {
+        const cs = connectSummaryByLeadId.get(lead.id);
+        if (connectFilter === 'started_connect' && !cs?.hasStartedConnect) continue;
+        if (connectFilter === 'awaiting_connect' && cs?.connectState !== 'awaiting') continue;
+        if (connectFilter === 'followup_overdue' && cs?.followupStatus !== 'overdue') continue;
+        if (connectFilter === 'followup_today' && cs?.followupStatus !== 'due_today') continue;
+        if (connectFilter === 'no_followup' && cs?.followupStatus !== 'none') continue;
+      }
 
       if (dateFilter !== 'all') {
         const created = lead.createdAt ? new Date(lead.createdAt) : null;
@@ -628,6 +852,9 @@ export function Leads() {
     filters.stage,
     filters.source,
     filters.assignedTo,
+    puneZoneFilter,
+    connectFilter,
+    connectSummaryByLeadId,
     dateFilter,
     sortBy,
   ]);
@@ -635,7 +862,7 @@ export function Leads() {
   // Reset pagination whenever filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [workspaceTab, deferredSearch, filters.stage, filters.source, filters.assignedTo, dateFilter, sortBy]);
+  }, [workspaceTab, deferredSearch, filters.stage, filters.source, filters.assignedTo, puneZoneFilter, connectFilter, dateFilter, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredLeads.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -737,9 +964,55 @@ export function Leads() {
     setDraggedLeadId(null);
   };
 
+  const handleLoadPuneScenarioPack = useCallback(() => {
+    const pack = buildPuneRealScenarioPack(users);
+    const existingPhones = new Set(leads.map((l) => l.phone.replace(/\D/g, '').slice(-10)));
+    let addedLeads = 0;
+    let addedFollowUps = 0;
+
+    for (const item of pack.leads) {
+      const digits = item.phone.replace(/\D/g, '').slice(-10);
+      if (existingPhones.has(digits)) continue;
+      const { seedTag: _seedTag, followUpSpec, ...leadPayload } = item;
+      const created = addLead(leadPayload);
+      addedLeads++;
+      existingPhones.add(digits);
+
+      if (followUpSpec) {
+        addFollowUp({
+          leadId: created.id,
+          leadName: created.name,
+          leadPhone: created.phone,
+          type: followUpSpec.type,
+          dueDate: followUpSpec.dueDate,
+          time: followUpSpec.time,
+          note: followUpSpec.note,
+          status: followUpSpec.status,
+          assignedTo: created.assignedTo || currentUser.id,
+          puneZone: created.puneZone,
+          societyName: created.builderSocietyName || created.locality,
+          stageAtCreation: created.stage,
+          createdBy: currentUser.id,
+          createdByName: currentUser.name,
+        });
+        addedFollowUps++;
+      }
+    }
+
+    if (addedLeads === 0) {
+      toast.info('Pune real-scenario sample leads are already loaded in your Lead Master.');
+    } else {
+      toast.success(`Loaded ${addedLeads} Pune Real-Scenario Leads & ${addedFollowUps} Follow-Ups!`, {
+        description: 'Includes Baner, Wakad, Kharadi, Viman Nagar, Pimple Saudagar & Kothrud mandates.',
+      });
+    }
+  }, [users, leads, addLead, addFollowUp, currentUser]);
+
   const resetAllControls = () => {
     setSearchQuery('');
     setWorkspaceTab('all');
+    setConnectFilter('all');
+    setPuneZoneFilter('all');
     setDateFilter('all');
     resetFilters();
   };
@@ -747,6 +1020,8 @@ export function Leads() {
   const hasActiveFilters =
     Boolean(searchQuery) ||
     workspaceTab !== 'all' ||
+    connectFilter !== 'all' ||
+    puneZoneFilter !== 'all' ||
     dateFilter !== 'all' ||
     filters.stage !== 'all' ||
     filters.source !== 'all' ||
@@ -876,6 +1151,17 @@ export function Leads() {
                   type="button"
                   onClick={() => {
                     setHeaderMenuOpen(false);
+                    handleLoadPuneScenarioPack();
+                  }}
+                  className="w-full px-3.5 py-2 hover:bg-surface-subtle text-sky-400 flex items-center gap-2 text-left"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>Load Pune Real Sample Leads</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
                     setGoogleSheetModalOpen(true);
                   }}
                   className="w-full px-3.5 py-2 hover:bg-surface-subtle text-emerald-400 flex items-center gap-2 text-left"
@@ -916,6 +1202,126 @@ export function Leads() {
             )}
           </div>
         </div>
+      </div>
+
+      {/* 1b. Pune Lead Master Action Strip (Click any card to filter immediately) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        <button
+          type="button"
+          onClick={() => {
+            setWorkspaceTab('all');
+            setConnectFilter('all');
+          }}
+          className={cn(
+            'text-left p-3 rounded-xl border transition-all bg-surface hover:border-gold/50',
+            workspaceTab === 'all' && connectFilter === 'all'
+              ? 'border-gold/60 shadow-xs'
+              : 'border-border'
+          )}
+        >
+          <span className="text-[10px] font-mono uppercase tracking-wider text-muted-text block">
+            Pune Lead Master
+          </span>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="font-serif text-xl font-bold text-ink">{masterStats.total}</span>
+            <span className="text-[11px] font-mono text-gold font-semibold">
+              {formatCurrency(totalFilteredValue, true, currency)}
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setConnectFilter((prev) => (prev === 'started_connect' ? 'all' : 'started_connect'))
+          }
+          className={cn(
+            'text-left p-3 rounded-xl border transition-all',
+            connectFilter === 'started_connect'
+              ? 'border-emerald-500 bg-emerald-500/15 shadow-xs'
+              : 'border-emerald-500/35 bg-emerald-500/[0.06] hover:bg-emerald-500/10'
+          )}
+        >
+          <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-bold flex items-center gap-1">
+            <CheckCircle2 className="w-3 h-3" />
+            Started Connect
+          </span>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="font-serif text-xl font-bold text-emerald-400">
+              {masterStats.startedConnect}
+            </span>
+            <span className="text-[10px] font-mono text-emerald-400/90">
+              {masterStats.total > 0
+                ? `${Math.round((masterStats.startedConnect / masterStats.total) * 100)}% engaged`
+                : 'Highlighted'}
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setConnectFilter((prev) => (prev === 'awaiting_connect' ? 'all' : 'awaiting_connect'))
+          }
+          className={cn(
+            'text-left p-3 rounded-xl border transition-all',
+            connectFilter === 'awaiting_connect'
+              ? 'border-amber-500 bg-amber-500/15 shadow-xs'
+              : 'border-amber-500/30 bg-surface hover:bg-amber-500/[0.06]'
+          )}
+        >
+          <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400 font-semibold block">
+            ⚡ Awaiting 1st Connect
+          </span>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="font-serif text-xl font-bold text-amber-400">
+              {masterStats.awaitingConnect}
+            </span>
+            <span className="text-[10px] font-mono text-muted-text">Call ASAP</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setConnectFilter((prev) => (prev === 'followup_overdue' ? 'followup_today' : prev === 'followup_today' ? 'all' : 'followup_today'))
+          }
+          className={cn(
+            'text-left p-3 rounded-xl border transition-all',
+            connectFilter === 'followup_today' || connectFilter === 'followup_overdue'
+              ? 'border-rose-500 bg-rose-500/15 shadow-xs'
+              : 'border-border bg-surface hover:border-rose-500/40'
+          )}
+        >
+          <span className="text-[10px] font-mono uppercase tracking-wider text-rose-400 font-semibold flex items-center gap-1">
+            <CalendarCheck className="w-3 h-3" />
+            Follow-Ups Due / Missed
+          </span>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="font-serif text-xl font-bold text-ink">
+              {masterStats.followUpsDue}
+            </span>
+            <span className="text-[10px] font-mono text-rose-400">Work Queue</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setWorkspaceTab((prev) => (prev === 'site_visits' ? 'boq_sent' : prev === 'boq_sent' ? 'all' : 'site_visits'))}
+          className="col-span-2 sm:col-span-1 text-left p-3 rounded-xl border border-border bg-surface hover:border-sky-500/40 transition-all"
+        >
+          <span className="text-[10px] font-mono uppercase tracking-wider text-sky-400 font-semibold block">
+            Visits &amp; BOQ Pipeline
+          </span>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="font-serif text-xl font-bold text-ink">
+              {masterStats.siteVisitsAndBoqCount}
+            </span>
+            <span className="text-[10px] font-mono text-gold font-semibold">
+              {formatCurrency(masterStats.siteVisitsAndBoqValue, true, currency)}
+            </span>
+          </div>
+        </button>
       </div>
 
       {/* 2. Separate Lead Workspace Tabs: Ongoing / Site Visit / BOQ Sent / Booked / Lost */}
@@ -1005,6 +1411,34 @@ export function Leads() {
             <option value="sla_overdue">🚨 SLA Overdue</option>
             <option value="rotting">⚠️ Stale / Follow-up Due</option>
             <option value="my_leads">👤 My Assigned Leads</option>
+          </select>
+
+          {/* Connect & Follow-Up Tracker Filter */}
+          <select
+            value={connectFilter}
+            onChange={(e) => setConnectFilter(e.target.value as ConnectFilterState)}
+            className="h-9 rounded-full border border-border bg-surface px-3.5 text-xs font-medium text-ink focus:outline-none focus:border-gold shadow-xs"
+          >
+            <option value="all">Connect &amp; Follow-Up: All</option>
+            <option value="started_connect">✓ Started Connect Only</option>
+            <option value="awaiting_connect">⚡ Awaiting 1st Connect</option>
+            <option value="followup_today">🟠 Follow-Up Due Today</option>
+            <option value="followup_overdue">🔴 Follow-Up Overdue</option>
+            <option value="no_followup">⚪ No Follow-Up Scheduled</option>
+          </select>
+
+          {/* Pune Micro-Market Zone Filter */}
+          <select
+            value={puneZoneFilter}
+            onChange={(e) => setPuneZoneFilter(e.target.value)}
+            className="h-9 rounded-full border border-border bg-surface px-3.5 text-xs font-medium text-ink focus:outline-none focus:border-gold shadow-xs"
+          >
+            <option value="all">All Pune Zones</option>
+            {PUNE_ZONE_OPTIONS.map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
           </select>
 
           {/* Assignee Filter (Admin / Manager / Multi-rep view) */}
@@ -1139,11 +1573,16 @@ export function Leads() {
                   phoneVisibility={phoneVisibility}
                   canViewOtherNumbers={canViewOtherNumbers}
                   currency={currency}
+                  connectSummary={
+                    connectSummaryByLeadId.get(lead.id) ||
+                    getLeadConnectAndFollowUpSummary(lead, followUpsByLeadId.get(lead.id) || [], todayIso)
+                  }
                   onNavigate={handleNavigateToLead}
                   onOpenWhatsApp={(targetLead) => {
                     setWhatsAppLead(targetLead);
                     setIsWhatsAppOpen(true);
                   }}
+                  onQuickFollowUp={(targetLead) => setQuickFollowUpLead(targetLead)}
                 />
               ))}
             </div>
@@ -1164,12 +1603,13 @@ export function Leads() {
                         )}
                       </button>
                     </th>
-                    <th className="py-3 px-3">Client Name</th>
-                    <th className="py-3 px-3">Property &amp; Value</th>
+                    <th className="py-3 px-3">Client &amp; Connect</th>
+                    <th className="py-3 px-3">Pune Property &amp; Budget</th>
                     <th className="py-3 px-3">Source</th>
                     <th className="py-3 px-3">Phone</th>
-                    <th className="py-3 px-3">Status</th>
-                    <th className="py-3 px-3 text-center">Lead Score</th>
+                    <th className="py-3 px-3">Stage</th>
+                    <th className="py-3 px-3">Follow-Up Tracker</th>
+                    <th className="py-3 px-3 text-center">Score</th>
                     <th className="py-3 px-3 hidden lg:table-cell">Assigned</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
@@ -1177,17 +1617,22 @@ export function Leads() {
                 <tbody className="divide-y divide-border/50 text-xs">
                   {paginatedLeads.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-16 text-center text-muted-text">
+                      <td colSpan={10} className="py-16 text-center text-muted-text">
                         {leads.length === 0 ? (
                           <div className="max-w-md mx-auto space-y-3">
                             <Sparkles className="w-10 h-10 mx-auto text-gold/70" />
-                            <p className="text-base font-serif font-bold text-ink">No Leads in Pipeline</p>
+                            <p className="text-base font-serif font-bold text-ink">No Leads in Pune Pipeline</p>
                             <p className="text-xs text-muted-text">
-                              Add a new client lead or import from CSV/Excel to get started.
+                              Add a homeowner lead, import from Excel, or load our Pune Real-Scenario Pack (Baner, Wakad, Kharadi, PCMC, Kothrud) to start right away.
                             </p>
-                            <Button size="sm" onClick={() => setQuickAddModalOpen(true)} className="btn-gold-luxe text-xs">
-                              <Plus className="w-3.5 h-3.5 mr-1" /> Add Lead
-                            </Button>
+                            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                              <Button size="sm" onClick={() => setQuickAddModalOpen(true)} className="btn-gold-luxe text-xs">
+                                <Plus className="w-3.5 h-3.5 mr-1" /> Add Lead
+                              </Button>
+                              <Button size="sm" variant="outline" onClick={handleLoadPuneScenarioPack} className="text-xs border-sky-500/40 text-sky-400">
+                                <MapPin className="w-3.5 h-3.5 mr-1" /> Load Pune Sample Pack
+                              </Button>
+                            </div>
                           </div>
                         ) : (
                           <div className="space-y-2">
@@ -1212,6 +1657,10 @@ export function Leads() {
                         canDeleteLead={canDeleteLead}
                         currency={currency}
                         isMenuOpen={openRowMenuId === lead.id}
+                        connectSummary={
+                          connectSummaryByLeadId.get(lead.id) ||
+                          getLeadConnectAndFollowUpSummary(lead, followUpsByLeadId.get(lead.id) || [], todayIso)
+                        }
                         onToggleSelect={toggleSelectLead}
                         onNavigate={handleNavigateToLead}
                         onToggleMenu={setOpenRowMenuId}
@@ -1219,6 +1668,7 @@ export function Leads() {
                           setWhatsAppLead(targetLead);
                           setIsWhatsAppOpen(true);
                         }}
+                        onQuickFollowUp={(targetLead) => setQuickFollowUpLead(targetLead)}
                         onMoveStage={(targetLead) => {
                           setStageModalLead(targetLead);
                           setStageModalTarget(targetLead.stage);
@@ -1388,6 +1838,9 @@ export function Leads() {
                         const daysInactive = daysSince(lead.lastActivityAt);
                         const assignee = userMap.get(lead.assignedTo);
                         const cardScore = calculateLeadScore(lead);
+                        const cardSummary =
+                          connectSummaryByLeadId.get(lead.id) ||
+                          getLeadConnectAndFollowUpSummary(lead, followUpsByLeadId.get(lead.id) || [], todayIso);
                         const vp = getVisiblePhone(lead, currentUser, {
                           isAdmin,
                           isOwner,
@@ -1403,6 +1856,10 @@ export function Leads() {
                             onClick={() => navigate(`/leads/${lead.id}`)}
                             className={cn(
                               'rounded-xl border border-border bg-surface p-3 space-y-2 cursor-grab active:cursor-grabbing hover:border-gold/60 transition-all shadow-xs group',
+                              cardSummary.connectState === 'connected' &&
+                                'border-l-4 border-l-emerald-500 bg-emerald-500/[0.04]',
+                              cardSummary.connectState === 'awaiting' &&
+                                'border-l-4 border-l-amber-400/75',
                               draggedLeadId === lead.id && 'opacity-40'
                             )}
                           >
@@ -1410,9 +1867,14 @@ export function Leads() {
                               <div className="flex items-center gap-2 min-w-0">
                                 <MonogramAvatar name={lead.name} stageId={lead.stage} size="sm" />
                                 <div className="min-w-0">
-                                  <h4 className="text-xs font-bold text-ink truncate group-hover:text-gold transition-colors">
-                                    {lead.name}
-                                  </h4>
+                                  <div className="flex items-center gap-1">
+                                    <h4 className="text-xs font-bold text-ink truncate group-hover:text-gold transition-colors">
+                                      {lead.name}
+                                    </h4>
+                                    {cardSummary.connectState === 'connected' && (
+                                      <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                                    )}
+                                  </div>
                                   <span className="text-[10px] font-mono text-muted-text flex items-center gap-1">
                                     {vp.isMasked ? <Lock className="w-2.5 h-2.5 text-amber-400" /> : null}
                                     {vp.displayPhone}
@@ -1438,30 +1900,39 @@ export function Leads() {
 
                             <div className="flex items-center justify-between text-[10px] text-muted-text pt-1.5 border-t border-border/50">
                               <span className="truncate">
-                                {lead.propertyType} • {lead.carpetArea} sq ft
+                                {lead.propertyType} • {lead.carpetArea} sq ft • {lead.locality}
                               </span>
                               <span className="font-mono font-bold text-ink shrink-0">
                                 ★ {cardScore.totalScore}
                               </span>
                             </div>
 
-                            {/* Quick Stage Move & Assignee Footer */}
+                            {/* Quick Connect / Follow-Up + Move Stage Footer */}
                             <div
-                              className="flex items-center justify-between gap-2 pt-1 text-[10px] text-muted-text"
+                              className="flex items-center justify-between gap-1.5 pt-1 text-[10px] text-muted-text"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                {assignee?.avatar && (
-                                  <img
-                                    src={assignee.avatar}
-                                    alt={assignee.name}
-                                    className="w-4 h-4 rounded-full object-cover border border-border"
-                                  />
+                              <button
+                                type="button"
+                                onClick={() => setQuickFollowUpLead(lead)}
+                                className={cn(
+                                  'px-2 py-0.5 rounded border font-mono transition-colors truncate max-w-[130px]',
+                                  cardSummary.followupStatus === 'overdue'
+                                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-400 font-bold'
+                                    : cardSummary.followupStatus === 'due_today'
+                                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 font-bold'
+                                      : cardSummary.hasStartedConnect
+                                        ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-400'
+                                        : 'bg-gold/10 border-gold/40 text-gold font-semibold'
                                 )}
-                                <span className="truncate max-w-[75px]">
-                                  {assignee?.name.split(' ')[0] || 'Unassigned'}
-                                </span>
-                              </div>
+                                title="Click to log call or schedule follow-up"
+                              >
+                                {cardSummary.followupStatus !== 'none'
+                                  ? cardSummary.followupLabel
+                                  : cardSummary.hasStartedConnect
+                                    ? '+ Follow-Up'
+                                    : 'Connect Now'}
+                              </button>
 
                               <button
                                 type="button"
@@ -1504,6 +1975,18 @@ export function Leads() {
 
       {/* Batch CSV / Excel Ingestion Modal */}
       <CsvImportModal isOpen={isCsvImportOpen} onClose={() => setIsCsvImportOpen(false)} />
+
+      {/* Quick Connect & Follow-Up Tracker Modal */}
+      <QuickFollowUpModal
+        lead={quickFollowUpLead}
+        isOpen={Boolean(quickFollowUpLead)}
+        onClose={() => setQuickFollowUpLead(null)}
+        onOpenWhatsApp={(targetLead) => {
+          setQuickFollowUpLead(null);
+          setWhatsAppLead(targetLead);
+          setIsWhatsAppOpen(true);
+        }}
+      />
 
       {/* Direct Pune Luxury WhatsApp Template Modal */}
       <WhatsAppModal

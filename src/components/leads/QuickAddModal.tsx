@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { useUiStore } from '@/store/useUiStore';
 import { useLeadStore } from '@/store/useLeadStore';
+import { useFollowUpStore } from '@/store/useFollowUpStore';
 import { useAuthStore } from '@/store/useAuthStore';
-import { LeadSource, PropertyType, ProjectType, LeadTemperature } from '@/types';
+import { Lead, LeadSource, PropertyType, ProjectType, LeadTemperature } from '@/types';
+import { PUNE_LOCALITY_CHIPS, inferPuneZone } from '@/lib/puneLeadMaster';
 import { isGoogleSheetWebhookConfigured } from '@/services/googleSheetService';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -61,6 +63,7 @@ const BUDGET_PRESETS = [
 export function QuickAddModal() {
   const { quickAddModalOpen, setQuickAddModalOpen } = useUiStore();
   const { addLead, checkDuplicatePhone } = useLeadStore();
+  const { addFollowUp } = useFollowUpStore();
   const { currentUser, users } = useAuthStore();
 
   const [mode, setMode] = useState<'quick' | 'full'>('quick');
@@ -71,6 +74,9 @@ export function QuickAddModal() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [locality, setLocality] = useState('');
+  const [builderSocietyName, setBuilderSocietyName] = useState('');
+  const [possessionStatus, setPossessionStatus] = useState<NonNullable<Lead['possessionStatus']>>('keys_received');
+  const [firstFollowUpPreset, setFirstFollowUpPreset] = useState<'none' | 'today_call' | 'tomorrow_call' | 'site_visit'>('today_call');
   const [city, setCity] = useState('Pune');
   const [source, setSource] = useState<LeadSource>('Meta Ads');
   const [isCustomSource, setIsCustomSource] = useState(false);
@@ -134,6 +140,9 @@ export function QuickAddModal() {
     setPhone('');
     setEmail('');
     setLocality('');
+    setBuilderSocietyName('');
+    setPossessionStatus('keys_received');
+    setFirstFollowUpPreset('today_call');
     setIsCustomSource(false);
     setCustomSourceInput('');
     setPropertyType('2 BHK');
@@ -173,12 +182,27 @@ export function QuickAddModal() {
     const finalSource = isCustomSource && customSourceInput.trim() ? customSourceInput.trim() : source;
     const finalPropType = isCustomPropertyType && customPropertyTypeInput.trim() ? customPropertyTypeInput.trim() : propertyType;
 
+    const resolvedLocality = locality.trim() || 'Baner / Pune';
+    const resolvedZone = inferPuneZone(resolvedLocality);
+    const todayDate = formatISO(new Date(), { representation: 'date' });
+    const tomorrowDate = formatISO(addDays(new Date(), 1), { representation: 'date' });
+    const initialFollowUpDate =
+      firstFollowUpPreset === 'today_call'
+        ? todayDate
+        : firstFollowUpPreset === 'tomorrow_call' || firstFollowUpPreset === 'site_visit'
+          ? tomorrowDate
+          : undefined;
+
     const newLead = addLead({
       name: name.trim(),
       phone: formatIndianPhoneInput(phone),
       email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '.')}@example.com`,
       city,
-      locality: locality.trim() || 'Baner / Pune',
+      locality: resolvedLocality,
+      ...(resolvedZone ? { puneZone: resolvedZone } : {}),
+      ...(builderSocietyName.trim() ? { builderSocietyName: builderSocietyName.trim() } : {}),
+      possessionStatus,
+      ...(initialFollowUpDate ? { nextFollowUpDate: initialFollowUpDate } : {}),
       source: finalSource,
       propertyType: finalPropType,
       carpetArea: Number(carpetArea) || getDefaultSqFtForPropertyType(finalPropType),
@@ -194,6 +218,28 @@ export function QuickAddModal() {
       tags: [projectType, `${(budget / 100000).toFixed(0)}L Budget`],
       requirementsNotes: notes,
     });
+
+    if (initialFollowUpDate) {
+      addFollowUp({
+        leadId: newLead.id,
+        leadName: newLead.name,
+        leadPhone: newLead.phone,
+        type: firstFollowUpPreset === 'site_visit' ? 'site_visit' : 'call',
+        dueDate: initialFollowUpDate,
+        time: firstFollowUpPreset === 'today_call' ? '16:30' : '11:30',
+        note:
+          firstFollowUpPreset === 'site_visit'
+            ? `Initial Pune site measurement & layout inspection at ${builderSocietyName.trim() || resolvedLocality}`
+            : `First discovery call — qualify floor plan, possession & budget`,
+        status: 'pending',
+        assignedTo: assignedTo || currentUser.id,
+        puneZone: resolvedZone,
+        societyName: builderSocietyName.trim() || resolvedLocality,
+        stageAtCreation: 'new_lead',
+        createdBy: currentUser.id,
+        createdByName: currentUser.name,
+      });
+    }
 
     const isWebhookActive = isGoogleSheetWebhookConfigured();
     if (isWebhookActive) {
@@ -356,12 +402,31 @@ export function QuickAddModal() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input
-                    label="City & Locality"
-                    placeholder="e.g. Baner, Pune"
-                    value={locality}
-                    onChange={(e) => setLocality(e.target.value)}
-                  />
+                  <div className="space-y-1.5">
+                    <Input
+                      label="Pune Locality / Micro-Market"
+                      placeholder="e.g. Baner, Wakad, Kharadi..."
+                      value={locality}
+                      onChange={(e) => setLocality(e.target.value)}
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {PUNE_LOCALITY_CHIPS.slice(0, 6).map((chip) => (
+                        <button
+                          key={chip.locality}
+                          type="button"
+                          onClick={() => setLocality(chip.locality)}
+                          className={cn(
+                            'px-2 py-0.5 rounded-full text-[10px] border transition-colors',
+                            locality.toLowerCase() === chip.locality.toLowerCase()
+                              ? 'bg-gold/15 border-gold text-gold font-semibold'
+                              : 'bg-surface-subtle border-border text-muted-text hover:text-ink'
+                          )}
+                        >
+                          {chip.locality}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
                       Lead Type / Source
@@ -406,6 +471,60 @@ export function QuickAddModal() {
                         autoFocus
                       />
                     )}
+                  </div>
+                </div>
+
+                {/* Pune Society / Project + Possession Status + First Follow-Up */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-surface-subtle/70 border border-border">
+                  <Input
+                    label="Builder / Society Name (Optional)"
+                    placeholder="e.g. Kolte Patil Life Republic, Panchshil..."
+                    value={builderSocietyName}
+                    onChange={(e) => setBuilderSocietyName(e.target.value)}
+                  />
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-medium uppercase tracking-wider text-muted-text">
+                      Possession Status
+                    </label>
+                    <select
+                      value={possessionStatus}
+                      onChange={(e) =>
+                        setPossessionStatus(e.target.value as NonNullable<Lead['possessionStatus']>)
+                      }
+                      className="h-10 rounded-input border border-border bg-surface px-3 text-xs text-ink focus:border-bronze focus:outline-none"
+                    >
+                      <option value="keys_received">Keys Received (Ready)</option>
+                      <option value="pre_possession_laser_allowed">Pre-Possession (Laser Allowed)</option>
+                      <option value="delayed_by_builder">Possession Delayed</option>
+                      <option value="civil_noc_pending">Civil NOC / Renovation</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
+                    <span className="text-[11px] font-medium text-ink">Auto-Schedule 1st Follow-Up:</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'today_call', label: 'Call Today (4:30 PM)' },
+                          { id: 'tomorrow_call', label: 'Tomorrow 11:30 AM' },
+                          { id: 'site_visit', label: 'Pune Site Visit' },
+                          { id: 'none', label: 'None' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setFirstFollowUpPreset(opt.id)}
+                          className={cn(
+                            'px-2.5 py-1 rounded-full text-[10.5px] font-mono border transition-colors',
+                            firstFollowUpPreset === opt.id
+                              ? 'bg-ink text-gold border-gold font-bold'
+                              : 'bg-surface border-border text-muted-text hover:text-ink'
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 

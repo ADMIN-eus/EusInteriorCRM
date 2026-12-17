@@ -1811,6 +1811,119 @@ describe('Phone Privacy, Workspace Views & Core Pipeline', () => {
   });
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// SUITE 22: PUNE LEAD MASTER, STARTED-CONNECT HIGHLIGHTING & FOLLOW-UP TRACKER
+// ═══════════════════════════════════════════════════════════════════════════
+describe('Pune Interior Lead Master, Connect Highlight & Follow-Up Tracking', () => {
+  test('getLeadConnectAndFollowUpSummary separates awaiting_connect vs started_connect and classifies follow-ups', async () => {
+    const { getLeadConnectAndFollowUpSummary } = await import('@/lib/puneLeadMaster');
+
+    const today = '2026-12-16';
+    const freshLead = {
+      id: 'p-1',
+      leadCode: 'EUS-2401',
+      name: 'Fresh Baner Lead',
+      phone: '+91 9823011420',
+      email: 'fresh@example.com',
+      city: 'Pune',
+      locality: 'Baner',
+      source: 'Meta Ads' as const,
+      propertyType: '3 BHK' as const,
+      carpetArea: 900,
+      projectType: 'Full Home' as const,
+      budget: 2400000,
+      expectedPossessionDate: '2027-01-15',
+      stylePreference: ['Modern'],
+      temperature: 'hot' as const,
+      stage: 'new_lead' as const,
+      phase: 'enquiry' as const,
+      assignedTo: 'user-3',
+      createdAt: '2026-12-16T08:00:00Z',
+      updatedAt: '2026-12-16T08:00:00Z',
+      lastActivityAt: '2026-12-16T08:00:00Z',
+      expectedValue: 2400000,
+      winProbability: 65,
+      tags: [],
+    };
+
+    const freshSummary = getLeadConnectAndFollowUpSummary(freshLead, [], today);
+    expect(freshSummary.hasStartedConnect).toBe(false);
+    expect(freshSummary.connectState).toBe('awaiting');
+    expect(freshSummary.followupStatus).toBe('none');
+
+    const connectedLead = {
+      ...freshLead,
+      id: 'p-2',
+      stage: 'contacted' as const,
+      firstContactedAt: '2026-12-16T08:09:00Z',
+      firstResponseMinutes: 9,
+      lastInteractionOutcome: 'Connected — Wants Baner Studio walkthrough',
+    };
+    const followUpsForConnected = [
+      {
+        id: 'fu-done-1',
+        leadId: 'p-2',
+        leadName: 'Fresh Baner Lead',
+        leadPhone: '+91 9823011420',
+        type: 'call' as const,
+        dueDate: '2026-12-15',
+        time: '11:00',
+        note: 'Initial call',
+        status: 'done' as const,
+        assignedTo: 'user-3',
+      },
+      {
+        id: 'fu-due-today',
+        leadId: 'p-2',
+        leadName: 'Fresh Baner Lead',
+        leadPhone: '+91 9823011420',
+        type: 'call' as const,
+        dueDate: '2026-12-16',
+        time: '16:30',
+        note: 'Confirm Saturday visit',
+        status: 'pending' as const,
+        assignedTo: 'user-3',
+      },
+    ];
+
+    const connectedSummary = getLeadConnectAndFollowUpSummary(connectedLead, followUpsForConnected, today);
+    expect(connectedSummary.hasStartedConnect).toBe(true);
+    expect(connectedSummary.connectState).toBe('connected');
+    expect(connectedSummary.followupStatus).toBe('due_today');
+    expect(connectedSummary.completedCount).toBe(1);
+    expect(connectedSummary.pendingCount).toBe(1);
+
+    const overdueSummary = getLeadConnectAndFollowUpSummary(
+      connectedLead,
+      [{ ...followUpsForConnected[1], dueDate: '2026-12-14' }],
+      today
+    );
+    expect(overdueSummary.followupStatus).toBe('overdue');
+  });
+
+  test('inferPuneZone & buildPuneRealScenarioPack map Pune micro-markets accurately', async () => {
+    const { inferPuneZone, formatPossessionStatusLabel, buildPuneRealScenarioPack } = await import('@/lib/puneLeadMaster');
+    const { isValidIndianPhone } = await import('@/lib/utils');
+    const { SEED_USERS } = await import('@/data/seed');
+
+    expect(inferPuneZone('Baner / Balewadi High Street')).toBe('West Pune (Baner/Hinjewadi)');
+    expect(inferPuneZone('Kharadi Eon IT Park')).toBe('East Pune (KP/Kharadi)');
+    expect(inferPuneZone('Pimple Saudagar')).toBe('PCMC / Pimple Saudagar');
+    expect(inferPuneZone('Kothrud Mahatma Society')).toBe('Central Pune (Kothrud/Prabhat Rd)');
+    expect(inferPuneZone('Lodha Belmondo')).toBe('Expressway (Lodha Belmondo)');
+    expect(formatPossessionStatusLabel('keys_received')).toBe('Keys Received');
+
+    const pack = buildPuneRealScenarioPack(SEED_USERS);
+    expect(pack.leads.length).toBeGreaterThanOrEqual(5);
+    for (const item of pack.leads) {
+      expect(item.city).toBe('Pune');
+      expect(isValidIndianPhone(item.phone)).toBe(true);
+      expect(item.puneZone).toBeTruthy();
+    }
+  });
+});
+
+
 
 
 

@@ -211,6 +211,7 @@ export interface Lead {
   firstContactedAt?: string;
   firstResponseMinutes?: number;
   lastInteractionOutcome?: string;
+  nextFollowUpDate?: string;
 }
 
 export type ActivityType =
