@@ -404,7 +404,16 @@ describe('7. Lead Types, Salesperson Permissions & Single-Session Security', () 
 
     expect(termsAndConditions.length).toBe(7);
 
-    // Signatory
+    // Signatory & Satyam transparent signature asset
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const { SEED_USERS } = require('../data/seed');
+    const satyamSeed = SEED_USERS.find((u: { username?: string }) => u.username === 'satyam');
+    expect(satyamSeed?.signatureUrl).toBe('/signatures/satyam-signature.png');
+    expect(
+      fs.existsSync(path.resolve(process.cwd(), 'public', 'signatures', 'satyam-signature.png'))
+    ).toBe(true);
+
     const signatory = {
       name: 'Satyam Raj',
       companyPhone: '+91 84211 19083',

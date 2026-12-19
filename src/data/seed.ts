@@ -95,6 +95,7 @@ export const SEED_USERS: User[] = [
     email: 'satyam.raj@eusinterior.in',
     role: 'sales_executive',
     avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
+    signatureUrl: '/signatures/satyam-signature.png',
     phone: '+91 98110 55667',
     target: 5000000,
     achieved: 4200000,

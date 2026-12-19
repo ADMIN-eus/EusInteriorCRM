@@ -1109,6 +1109,30 @@ export function Team() {
                       ))}
                     </div>
                   )}
+
+                  {(() => {
+                    const sigUrl =
+                      member.signatureUrl ||
+                      (member.username?.toLowerCase() === 'satyam' ||
+                      member.name.toLowerCase().includes('satyam')
+                        ? '/signatures/satyam-signature.png'
+                        : undefined);
+                    if (!sigUrl) return null;
+                    return (
+                      <div className="mt-2 pt-2 border-t border-border/50 flex items-center justify-between gap-2">
+                        <span className="text-[9px] font-mono text-muted-text uppercase">
+                          Authorized Signature:
+                        </span>
+                        <div className="px-2 py-1 rounded bg-white/95 border border-gold/30 shadow-xs">
+                          <img
+                            src={sigUrl}
+                            alt={`${member.name} Signature`}
+                            className="h-7 w-auto object-contain select-none"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

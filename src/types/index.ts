@@ -32,6 +32,7 @@ export interface User {
   email: string;
   role: UserRole;
   avatar?: string;
+  signatureUrl?: string;
   phone: string;
   target: number; // monthly target in INR
   achieved: number; // current month achieved in INR

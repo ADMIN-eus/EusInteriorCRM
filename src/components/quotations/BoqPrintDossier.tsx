@@ -822,7 +822,14 @@ export function BoqPrintDossier({ quote, consultant, onClose }: BoqPrintDossierP
               <p className="text-[10px] text-gray-600 leading-tight">
                 For &amp; on behalf of <strong>EUS Interior Studio</strong>. Approved for site execution as per stated specifications.
               </p>
-              <div className="pt-8 flex flex-col justify-end">
+              <div className="pt-2 flex flex-col justify-end">
+                <div className="h-16 flex items-end pb-0.5">
+                  <img
+                    src={consultant?.signatureUrl || '/signatures/satyam-signature.png'}
+                    alt={`${signatoryName} Signature`}
+                    className="h-14 w-auto object-contain select-none pointer-events-none"
+                  />
+                </div>
                 <div className="border-b-2 border-dashed border-gray-400 w-48 mb-1" />
                 <span className="font-serif font-bold text-gray-950 text-xs">
                   {signatoryName}
@@ -848,7 +855,7 @@ export function BoqPrintDossier({ quote, consultant, onClose }: BoqPrintDossierP
               <p className="text-[10px] text-gray-600 leading-tight">
                 I / We hereby confirm and accept this BOQ proposal, including all dimensions, specifications, rates, and terms &amp; conditions.
               </p>
-              <div className="pt-8 flex flex-col justify-end">
+              <div className="pt-14 flex flex-col justify-end">
                 <div className="border-b-2 border-dashed border-gray-400 w-48 mb-1" />
                 <span className="font-serif font-bold text-gray-950 text-xs">
                   {quote.leadName || 'Client / Authorized Signatory'}
