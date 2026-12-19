@@ -1430,11 +1430,16 @@ export function LeadDetail() {
                     className="p-4 rounded-card border border-border bg-surface flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
                   >
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-serif font-bold text-sm text-ink">{q.title}</span>
                         <span className="text-[10px] px-2 py-0.5 rounded-chip bg-bronze/10 text-bronze font-mono uppercase font-semibold">
                           v{q.version}
                         </span>
+                        {q.includeSignature !== false && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-mono">
+                            Signed ({q.authorizedSignatoryName || 'Satyam Raj'})
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-muted-text mt-0.5">
                         {q.lineItems.length} room-wise line items • Valid until {q.validUntil.split('T')[0]}
@@ -1451,7 +1456,7 @@ export function LeadDetail() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => navigate('/quotations')}
+                        onClick={() => navigate(`/quotations?quoteId=${q.id}`)}
                         className="text-xs"
                       >
                         <Eye className="w-3.5 h-3.5 mr-1" />

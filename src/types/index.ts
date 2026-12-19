@@ -346,6 +346,9 @@ export interface Quotation {
   createdAt: string;
   createdBy: string;
   pdfUrl?: string;
+  authorizedSignatoryName?: string;
+  authorizedSignatureUrl?: string;
+  includeSignature?: boolean;
 }
 
 export interface ProjectMilestone {

@@ -17,6 +17,7 @@ import {
 import { BoqItemRow } from '@/types/boq';
 import { Lead, Quotation, QuoteRoomItem } from '@/types';
 import { formatCurrency } from '@/lib/utils';
+import { SATYAM_SIGNATURE_DATA_URI } from '@/assets/satyamSignature';
 import { BoqPrintDossier } from '@/components/quotations/BoqPrintDossier';
 import {
   X,
@@ -53,9 +54,10 @@ interface BoqBuilderModalProps {
   lead?: Lead;
   isOpen: boolean;
   onClose: () => void;
+  onCreated?: (quote: Quotation) => void;
 }
 
-export function BoqBuilderModal({ lead, isOpen, onClose }: BoqBuilderModalProps) {
+export function BoqBuilderModal({ lead, isOpen, onClose, onCreated }: BoqBuilderModalProps) {
   const { addQuotation } = useQuotationStore();
   const { currentUser } = useAuthStore();
   const { currency } = useUiStore();
@@ -101,6 +103,7 @@ export function BoqBuilderModal({ lead, isOpen, onClose }: BoqBuilderModalProps)
   const [selectedCatalogItem, setSelectedCatalogItem] = useState('');
   const [roomFilter, setRoomFilter] = useState('all');
   const [isPreviewMode, setIsPreviewMode] = useState(false);
+  const [includeSignature, setIncludeSignature] = useState(true);
 
   // Save Custom Template Modal state
   const [isSaveTemplateModalOpen, setIsSaveTemplateModalOpen] = useState(false);
@@ -200,6 +203,9 @@ export function BoqBuilderModal({ lead, isOpen, onClose }: BoqBuilderModalProps)
     validUntil: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
     createdAt: new Date().toISOString(),
     createdBy: currentUser?.id || 'admin',
+    authorizedSignatoryName: 'Satyam Raj',
+    authorizedSignatureUrl: includeSignature ? SATYAM_SIGNATURE_DATA_URI : undefined,
+    includeSignature,
   };
 
   const handleAddFromRateCard = (rateItemId: string, chosenTier = materialGradeTier, customQty?: number) => {
@@ -386,11 +392,10 @@ export function BoqBuilderModal({ lead, isOpen, onClose }: BoqBuilderModalProps)
     toast.success(`Template "${saved.title}" saved successfully!`);
   };
 
-  const handleSaveQuotation = () => {
+  const handleSaveQuotation = (openPreviewAfter = false) => {
     const quoteNumber = `EUS-BOQ-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    const newQuote: Quotation = {
-      id: `quote-${Date.now()}`,
+    const saved = addQuotation({
       leadId: lead?.id || 'lead-custom',
       leadName: lead?.name || 'Private Client',
       version: 1,
@@ -418,17 +423,30 @@ export function BoqBuilderModal({ lead, isOpen, onClose }: BoqBuilderModalProps)
         amount: r.quantity * r.unitRate,
       })),
       validUntil: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
-      createdAt: new Date().toISOString(),
       createdBy: currentUser?.id || 'admin',
-    };
+      authorizedSignatoryName: 'Satyam Raj',
+      authorizedSignatureUrl: includeSignature ? SATYAM_SIGNATURE_DATA_URI : undefined,
+      includeSignature,
+    });
 
-    addQuotation(newQuote);
-    toast.success(`Quotation ${quoteNumber} created successfully! Total: ${formatCurrency(grandTotal, false, currency)}`);
-    onClose();
+    onCreated?.(saved);
+    toast.success(
+      includeSignature
+        ? `Signed BOQ ${quoteNumber} generated (Satyam Raj signature attached)!`
+        : `Quotation ${quoteNumber} created successfully! Total: ${formatCurrency(grandTotal, false, currency)}`
+    );
+    if (openPreviewAfter) {
+      setIsPreviewMode(true);
+    } else {
+      onClose();
+    }
   };
 
   const handlePrint = () => {
-    window.print();
+    setIsPreviewMode(true);
+    setTimeout(() => {
+      window.print();
+    }, 150);
   };
 
   if (!isOpen) return null;
@@ -1089,9 +1107,9 @@ export function BoqBuilderModal({ lead, isOpen, onClose }: BoqBuilderModalProps)
                 </div>
               </div>
 
-              {/* 5. Financial Calculation Summary Card with Full Transparency */}
+              {/* 5. Financial Calculation Summary Card with Full Transparency & Auto-Signature */}
               <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pt-2">
-                <div className="text-xs text-muted-text space-y-1">
+                <div className="text-xs text-muted-text space-y-2.5">
                   <p className="flex items-center gap-1 font-medium text-ink">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     <span>Transparent turnkey rate calculation with material grades and brand specifications.</span>
@@ -1100,6 +1118,35 @@ export function BoqBuilderModal({ lead, isOpen, onClose }: BoqBuilderModalProps)
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     <span>Statutory GST 18% itemized as 9% Central GST + 9% State GST.</span>
                   </p>
+
+                  {/* Authorized Signatory Card (Auto-Included in BOQ) */}
+                  <div className="p-3 rounded-xl border border-gold/40 bg-gold/5 flex items-center justify-between gap-4 max-w-md">
+                    <label className="flex items-start gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeSignature}
+                        onChange={(e) => setIncludeSignature(e.target.checked)}
+                        className="mt-0.5 rounded border-border text-gold focus:ring-gold"
+                      />
+                      <div>
+                        <span className="font-semibold text-ink block text-xs">
+                          Attach Authorized Signature on BOQ
+                        </span>
+                        <span className="text-[10.5px] font-mono text-muted-text">
+                          Satyam Raj • EUS Interior Studio
+                        </span>
+                      </div>
+                    </label>
+                    {includeSignature && (
+                      <div className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 shadow-xs shrink-0">
+                        <img
+                          src={SATYAM_SIGNATURE_DATA_URI}
+                          alt="Satyam Raj Signature"
+                          className="h-9 w-auto object-contain select-none"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="w-full sm:w-96 card-luxe p-4 space-y-2 bg-gradient-to-br from-surface to-surface-subtle/80 border border-gold/30 shadow-sm">
@@ -1160,21 +1207,34 @@ export function BoqBuilderModal({ lead, isOpen, onClose }: BoqBuilderModalProps)
         </div>
 
         {/* Modal Footer */}
-        <div className="flex items-center justify-between px-6 py-3.5 border-t border-border/80 bg-surface/90 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3.5 border-t border-border/80 bg-surface/90 print:hidden">
           <button
+            type="button"
             onClick={onClose}
             className="px-4 py-2 rounded-input border border-border hover:bg-surface-subtle text-muted-text hover:text-ink text-xs font-medium transition-colors"
           >
             Cancel
           </button>
 
-          <button
-            onClick={handleSaveQuotation}
-            className="btn-gold-luxe px-6 py-2.5 rounded-input text-xs font-bold shadow-gold-sm flex items-center gap-2"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Generate Official Proposal</span>
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => handleSaveQuotation(true)}
+              className="px-4 py-2.5 rounded-input border border-gold/50 bg-gold/10 hover:bg-gold/20 text-gold text-xs font-bold flex items-center gap-1.5 transition-colors"
+            >
+              <Eye className="w-4 h-4" />
+              <span>Save &amp; Preview Signed BOQ</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSaveQuotation(false)}
+              className="btn-gold-luxe px-6 py-2.5 rounded-input text-xs font-bold shadow-gold-sm flex items-center gap-2"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Generate Official Proposal</span>
+            </button>
+          </div>
         </div>
       </div>
 

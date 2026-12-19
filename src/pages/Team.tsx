@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { User, UserRole, UserPermissions, PhoneVisibilityScope } from '@/types';
 import { resolvePhoneVisibility } from '@/lib/phoneMasking';
+import { SATYAM_SIGNATURE_DATA_URI } from '@/assets/satyamSignature';
 import {
   Users,
   Shield,
@@ -1115,7 +1116,7 @@ export function Team() {
                       member.signatureUrl ||
                       (member.username?.toLowerCase() === 'satyam' ||
                       member.name.toLowerCase().includes('satyam')
-                        ? '/signatures/satyam-signature.png'
+                        ? SATYAM_SIGNATURE_DATA_URI
                         : undefined);
                     if (!sigUrl) return null;
                     return (

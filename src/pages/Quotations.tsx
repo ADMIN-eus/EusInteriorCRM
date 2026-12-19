@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuotationStore } from '@/store/useQuotationStore';
 import { useLeadStore } from '@/store/useLeadStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { usePermission } from '@/hooks/usePermission';
 import { QuoteRoomItem, Quotation } from '@/types';
 import { formatINR } from '@/lib/utils';
+import { SATYAM_SIGNATURE_DATA_URI } from '@/assets/satyamSignature';
 import { useUiStore } from '@/store/useUiStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -60,11 +62,22 @@ export function Quotations() {
   const { maxDiscountPercent, canApproveDiscounts, isOwner, isManager } = usePermission();
   const currency = useUiStore((s) => s.currency);
 
-  const [selectedQuoteId, setSelectedQuoteId] = useState<string>(quotations[0]?.id || '');
+  const [searchParams] = useSearchParams();
+  const urlQuoteId = searchParams.get('quoteId');
+  const [selectedQuoteId, setSelectedQuoteId] = useState<string>(urlQuoteId || quotations[0]?.id || '');
   const [selectedLeadId, setSelectedLeadId] = useState<string>(leads[0]?.id || '');
   const [isBoqModalOpen, setIsBoqModalOpen] = useState(false);
   const [activeView, setActiveView] = useState<'estimates' | 'rate_card'>('estimates');
   const [dossierMode, setDossierMode] = useState<'dossier' | 'editor'>('dossier');
+
+  useEffect(() => {
+    if (urlQuoteId && quotations.some((q) => q.id === urlQuoteId)) {
+      setSelectedQuoteId(urlQuoteId);
+      setDossierMode('dossier');
+    } else if (!selectedQuoteId && quotations[0]?.id) {
+      setSelectedQuoteId(quotations[0].id);
+    }
+  }, [urlQuoteId, quotations, selectedQuoteId]);
 
   // Active or Draft Quotation state
   const activeQuote = quotations.find((q) => q.id === selectedQuoteId);
@@ -173,6 +186,9 @@ export function Quotations() {
     validUntil: activeQuote?.validUntil || new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
     createdAt: activeQuote?.createdAt || new Date().toISOString(),
     createdBy: currentUser.id,
+    authorizedSignatoryName: activeQuote?.authorizedSignatoryName || 'Satyam Raj',
+    authorizedSignatureUrl: activeQuote?.authorizedSignatureUrl || SATYAM_SIGNATURE_DATA_URI,
+    includeSignature: activeQuote?.includeSignature ?? true,
   };
 
   const handleAddItem = (room = 'Living Room') => {
@@ -291,6 +307,9 @@ export function Quotations() {
       status: requiresApproval ? 'pending_approval' : 'draft',
       validUntil: formatISO(addDays(new Date(), 15)),
       createdBy: currentUser.id,
+      authorizedSignatoryName: 'Satyam Raj',
+      authorizedSignatureUrl: SATYAM_SIGNATURE_DATA_URI,
+      includeSignature: true,
     });
 
     setSelectedQuoteId(newQuote.id);
@@ -759,6 +778,13 @@ export function Quotations() {
         isOpen={isBoqModalOpen}
         onClose={() => setIsBoqModalOpen(false)}
         lead={leads.find((l) => l.id === selectedLeadId)}
+        onCreated={(created) => {
+          setSelectedQuoteId(created.id);
+          setItems(created.lineItems);
+          setDiscountPercent(created.discountPercent);
+          setActiveView('estimates');
+          setDossierMode('dossier');
+        }}
       />
     </div>
   );

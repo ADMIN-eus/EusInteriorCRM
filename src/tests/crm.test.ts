@@ -404,15 +404,41 @@ describe('7. Lead Types, Salesperson Permissions & Single-Session Security', () 
 
     expect(termsAndConditions.length).toBe(7);
 
-    // Signatory & Satyam transparent signature asset
+    // Signatory & Satyam inline transparent signature asset in BOQ generation
     const fs = require('node:fs');
     const path = require('node:path');
     const { SEED_USERS } = require('../data/seed');
+    const { SATYAM_SIGNATURE_DATA_URI } = require('../assets/satyamSignature');
+    const { useQuotationStore } = require('../store/useQuotationStore');
     const satyamSeed = SEED_USERS.find((u: { username?: string }) => u.username === 'satyam');
     expect(satyamSeed?.signatureUrl).toBe('/signatures/satyam-signature.png');
+    expect(SATYAM_SIGNATURE_DATA_URI.startsWith('data:image/png;base64,')).toBe(true);
     expect(
       fs.existsSync(path.resolve(process.cwd(), 'public', 'signatures', 'satyam-signature.png'))
     ).toBe(true);
+
+    const savedSignedQuote = useQuotationStore.getState().addQuotation({
+      leadId: 'lead-sig-test',
+      leadName: 'Signed Test Client',
+      version: 1,
+      title: 'Signed Turnkey BOQ',
+      lineItems: [],
+      discountPercent: 0,
+      discountAmount: 0,
+      gstPercent: 18,
+      gstAmount: 0,
+      subtotal: 100000,
+      total: 118000,
+      status: 'approved',
+      validUntil: '2027-01-31',
+      createdBy: 'user-3',
+      authorizedSignatoryName: 'Satyam Raj',
+      authorizedSignatureUrl: SATYAM_SIGNATURE_DATA_URI,
+      includeSignature: true,
+    });
+    expect(savedSignedQuote.includeSignature).toBe(true);
+    expect(savedSignedQuote.authorizedSignatoryName).toBe('Satyam Raj');
+    expect(savedSignedQuote.authorizedSignatureUrl).toBe(SATYAM_SIGNATURE_DATA_URI);
 
     const signatory = {
       name: 'Satyam Raj',

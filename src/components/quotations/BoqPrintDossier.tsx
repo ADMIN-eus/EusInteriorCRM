@@ -3,6 +3,7 @@ import { Quotation, QuoteRoomItem, User } from '@/types';
 import { formatCurrency, numberToIndianWords } from '@/lib/utils';
 import { useUiStore } from '@/store/useUiStore';
 import { useLeadStore } from '@/store/useLeadStore';
+import { SATYAM_SIGNATURE_DATA_URI } from '@/assets/satyamSignature';
 import {
   ShieldCheck,
   Award,
@@ -167,8 +168,15 @@ export function BoqPrintDossier({ quote, consultant, onClose }: BoqPrintDossierP
 
   const averageRatePerSqft = totalProjectArea > 0 ? Math.round(subtotal / totalProjectArea) : 0;
 
-  const signatoryName = 'Satyam Raj';
+  const showSignature = quote.includeSignature !== false;
+  const signatoryName = quote.authorizedSignatoryName || 'Satyam Raj';
   const signatoryTitle = 'Founder & Principal Director';
+  const signatureSrc =
+    quote.authorizedSignatureUrl && quote.authorizedSignatureUrl.startsWith('data:')
+      ? quote.authorizedSignatureUrl
+      : consultant?.signatureUrl && consultant.signatureUrl.startsWith('data:')
+        ? consultant.signatureUrl
+        : SATYAM_SIGNATURE_DATA_URI;
   const currentDateFormatted = new Date(quote.createdAt || Date.now()).toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
@@ -620,6 +628,20 @@ export function BoqPrintDossier({ quote, consultant, onClose }: BoqPrintDossierP
                   {formatCurrency(grandTotal, false, currency)}
                 </span>
               </div>
+
+              {showSignature && (
+                <div className="pt-2 mt-1 border-t border-amber-200/80 flex items-center justify-between gap-2">
+                  <div className="text-[10px] font-mono text-gray-600 leading-tight">
+                    <span className="block font-semibold text-gray-900">For EUS Interior Studio</span>
+                    <span>Authorized Signatory: {signatoryName}</span>
+                  </div>
+                  <img
+                    src={signatureSrc}
+                    alt={`${signatoryName} Signature`}
+                    className="h-10 w-auto object-contain select-none pointer-events-none"
+                  />
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -824,11 +846,13 @@ export function BoqPrintDossier({ quote, consultant, onClose }: BoqPrintDossierP
               </p>
               <div className="pt-2 flex flex-col justify-end">
                 <div className="h-16 flex items-end pb-0.5">
-                  <img
-                    src={consultant?.signatureUrl || '/signatures/satyam-signature.png'}
-                    alt={`${signatoryName} Signature`}
-                    className="h-14 w-auto object-contain select-none pointer-events-none"
-                  />
+                  {showSignature && (
+                    <img
+                      src={signatureSrc}
+                      alt={`${signatoryName} Signature`}
+                      className="h-14 w-auto object-contain select-none pointer-events-none"
+                    />
+                  )}
                 </div>
                 <div className="border-b-2 border-dashed border-gray-400 w-48 mb-1" />
                 <span className="font-serif font-bold text-gray-950 text-xs">
